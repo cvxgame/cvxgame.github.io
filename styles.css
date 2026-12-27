@@ -351,21 +351,24 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
 }
 .gboard .subj.right { background: #f3edff; color: #5b3fd6; }
 .gboard .colh {
-  height: 188px;
-  position: relative;
+  height: 176px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 10px 0 8px;
   background: #f8fbff;
-  overflow: visible;
+  overflow: hidden;
 }
 .gboard .colh span {
-  position: absolute;
-  left: 22px;
-  bottom: 10px;
-  transform: rotate(-62deg);
-  transform-origin: left bottom;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.01em;
   color: #1e3a6e;
+  max-height: 156px;
   pointer-events: none;
 }
 .gboard .cell { z-index: 1; }
@@ -466,8 +469,8 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
   :root { --cell: 36px; --label: 104px; }
   .room-panel, .mode-grid { grid-template-columns: 1fr; }
   .gboard { grid-template-columns: 28px var(--label) repeat(8, var(--cell)); }
-  .gboard .colh { height: 164px; }
-  .gboard .colh span { font-size: 12px; left: 16px; }
+  .gboard .colh { height: 158px; padding-top: 8px; }
+  .gboard .colh span { font-size: 12px; max-height: 140px; }
 }
 
 @media (max-width: 560px) {
@@ -476,7 +479,8 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
   .paper { padding: 16px; }
   .gboard { grid-template-columns: 24px var(--label) repeat(8, var(--cell)); }
   .gboard .rowh { font-size: 10px; padding: 0 4px; }
-  .gboard .colh { height: 150px; }
+  .gboard .colh { height: 148px; }
+  .gboard .colh span { font-size: 11px; max-height: 132px; }
   .prompt-main { font-size: 1.05rem; }
   .fleet-item { min-width: 140px; }
 }
