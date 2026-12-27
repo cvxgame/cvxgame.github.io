@@ -53,8 +53,7 @@ window.VOCAB = {
       rightLabel: "",
       columns: ["== at home", "wash dishes", "== at school", "watch TV", "== at the cinema", "work in the office", "== in the museum", "play basketball"],
       rows: ["their parents", "Mike", "her friend", "Mike and Kate", "our grandparents", "Kate", "your mother", "his brothers", "our sister"],
-      shuffleColumns: ["break the table", "buy the car", "== at school", "build the house", "== at the cinema", "bring the cake", "== in the museum", "draw the picture"],
-      altColumns: ["break the table", "buy the car", "== at school", "build the house", "== at the cinema", "bring the cake", "== in the museum", "draw the picture", "== at home", "wash dishes", "watch TV", "work in the office", "play basketball", "cook dinner", "open the window"],
+      altColumns: ["== at home", "wash dishes", "== at school", "watch TV", "== at the cinema", "work in the office", "== in the museum", "play basketball"],
       altRows: ["their parents", "Mike", "her friend", "Mike and Kate", "our grandparents", "Kate", "your mother", "his brothers", "our sister"]
     },
     {
