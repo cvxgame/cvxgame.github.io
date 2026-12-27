@@ -93,9 +93,9 @@ window.VOCAB = {
       rightLabel: "",
       corner: "a, an, some, any",
       columns: ["kitchen", "garden", "toilet", "house", "hall", "study", "bedroom", "bathroom"],
-      rows: ["= children", "= fridge", "= Cola", "= water", "2 balloons", "= mice", "= baby", "= money", "3 lamps"],
+      rows: ["== children", "== fridge", "== Cola", "== water", "2 balloons", "== mice", "== baby", "== money", "3 lamps"],
       altColumns: ["kitchen", "garden", "toilet", "house", "hall", "study", "bedroom", "bathroom", "classroom", "park", "shop", "yard"],
-      altRows: ["= children", "= fridge", "= Cola", "= water", "2 balloons", "= mice", "= baby", "= money", "3 lamps", "= apples", "= milk", "4 chairs", "= bread", "= books", "5 cups"]
+      altRows: ["== children", "== fridge", "== Cola", "== water", "2 balloons", "== mice", "== baby", "== money", "3 lamps", "== apples", "== milk", "4 chairs", "== bread", "== books", "5 cups"]
     },
     {
       id: "quantifiers",
