@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Грамматический морской бой</title>
+  <meta name="description" content="Онлайн морской бой на двоих для уроков английского: Present Simple, Present Continuous и квантификаторы." />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="sea-bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">⚓</span>
+      <div>
+        <h1>Морской бой: English Battle</h1>
+        <p class="tagline">Составьте предложение вслух — и стреляйте!</p>
+      </div>
+    </div>
+    <div class="topbar-status" id="connStatus" data-testid="conn-status" hidden>
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Нет соединения</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- ЛОББИ -->
+    <section id="screenLobby" class="screen paper" data-testid="screen-lobby">
+      <p class="kicker">Онлайн · 2 игрока</p>
+      <h2>Настройки игры</h2>
+      <p class="lead">Выберите режим грамматики и создайте комнату или подключитесь к учителю. Поле 8×9, формы <b>+</b> / <b>−</b> / <b>?</b>.</p>
+
+      <div class="mode-grid" role="radiogroup" aria-label="Режим грамматики">
+        <label class="mode-card">
+          <input type="radio" name="mode" value="tenses" checked />
+          <strong>Present Simple и Present Continuous</strong>
+          <span>Маркеры времени, глаголы, Mary / her friends</span>
+        </label>
+        <label class="mode-card">
+          <input type="radio" name="mode" value="quantifiers" />
+          <strong>Квантификаторы</strong>
+          <span>little, a few, some, many, much · there is / he has got</span>
+        </label>
+      </div>
+
+      <div class="lobby-actions">
+        <button type="button" class="btn btn-primary" id="btnCreate" data-testid="create-room">Создать онлайн-комнату</button>
+        <button type="button" class="btn btn-secondary" id="btnShowJoin" data-testid="show-join">Подключиться</button>
+        <button type="button" class="btn btn-bot" id="btnBot" data-testid="bot-mode">Тренировка с ботом</button>
+      </div>
+
+      <form id="joinForm" class="join-box" hidden data-testid="join-form">
+        <label for="roomInput">Код комнаты</label>
+        <div class="join-row">
+          <input id="roomInput" data-testid="room-input" maxlength="5" autocomplete="off" spellcheck="false" placeholder="A7K3P" />
+          <button type="submit" class="btn btn-primary" data-testid="join-room">Подключиться</button>
+        </div>
+        <p class="hint">Можно просто открыть ссылку от учителя — код подставится сам.</p>
+      </form>
+
+      <p class="error-banner" id="lobbyError" data-testid="lobby-error" hidden></p>
+
+      <details class="rules">
+        <summary>Правила игры</summary>
+        <ul>
+          <li>Поле 8 столбцов и 9 строк. Красная линия делит подлежащие (или конструкции).</li>
+          <li>Верхние 3 строки — утверждение <b>+</b>, средние — отрицание <b>−</b>, нижние — вопрос <b>?</b>.</li>
+          <li>Флот: 1 корабль на 3 клетки, 3 корабля на 2 клетки и 4 корабля на 1 клетку. Корабли не должны касаться даже углами.</li>
+          <li>Перед выстрелом выберите клетку, посмотрите подсказку, скажите предложение вслух и нажмите «Выстрелить!».</li>
+          <li>Попадание даёт ещё один ход. Побеждает тот, кто первым потопит все корабли соперника.</li>
+        </ul>
+      </details>
+    </section>
+
+    <!-- КОМНАТА УЧИТЕЛЯ / НАСТРОЙКА -->
+    <section id="screenSetup" class="screen paper" hidden data-testid="screen-setup">
+      <div class="setup-head">
+        <div>
+          <h2 id="setupTitle">Комната создана</h2>
+          <p class="lead" id="setupLead">Отправьте ученику код или ссылку.</p>
+        </div>
+        <button type="button" class="btn btn-ghost" id="btnLeaveSetup">В меню</button>
+      </div>
+
+      <div class="room-panel" id="roomPanel" data-testid="room-panel">
+        <div class="room-code-block">
+          <span class="label">Код комнаты</span>
+          <div class="room-code" id="roomCode" data-testid="room-code">-----</div>
+          <button type="button" class="btn btn-small" id="btnCopyCode" data-testid="copy-code">Скопировать код</button>
+        </div>
+        <div class="invite-block">
+          <span class="label">Ссылка для ученика</span>
+          <input id="inviteLink" data-testid="invite-link" readonly />
+          <button type="button" class="btn btn-primary" id="btnCopyLink" data-testid="copy-link">Скопировать ссылку</button>
+        </div>
+      </div>
+
+      <p class="wait-line" id="waitLine" data-testid="wait-line">Ждём ученика…</p>
+
+      <div class="setup-controls" id="setupControls">
+        <div class="field" id="subjectField">
+          <label for="subjectPair">Подлежащие (слева / справа)</label>
+          <select id="subjectPair" data-testid="subject-pair"></select>
+          <div class="custom-subjects" id="customSubjects" hidden>
+            <input id="customLeft" placeholder="Слева, ед. ч." maxlength="24" />
+            <input id="customRight" placeholder="Справа, мн. ч." maxlength="24" />
+          </div>
+          <button type="button" class="btn btn-small" id="btnShuffleSubjects" data-testid="shuffle-subjects">Другая пара</button>
+        </div>
+        <div class="setup-buttons">
+          <button type="button" class="btn btn-secondary" id="btnShuffle" data-testid="shuffle-words">Перемешать слова</button>
+          <button type="button" class="btn btn-primary" id="btnToPlace" data-testid="to-place">К расстановке кораблей</button>
+        </div>
+      </div>
+
+      <div class="preview-wrap">
+        <h3>Поле этой игры</h3>
+        <div id="previewBoard" class="board-host" data-testid="preview-board"></div>
+      </div>
+    </section>
+
+    <!-- РАССТАНОВКА -->
+    <section id="screenPlace" class="screen" hidden data-testid="screen-place">
+      <div class="phase-bar paper">
+        <div>
+          <h2>Расставьте корабли</h2>
+          <p class="hint">Кликните клетку, чтобы поставить выбранный корабль. Клавиша <kbd>R</kbd> или кнопка поворачивает. Корабли не касаются даже углами.</p>
+        </div>
+        <div class="place-tools">
+          <button type="button" class="btn btn-secondary" id="btnRotate" data-testid="rotate">Повернуть</button>
+          <button type="button" class="btn btn-secondary" id="btnRandom" data-testid="random-place">Расставить случайно</button>
+          <button type="button" class="btn btn-ghost" id="btnClear" data-testid="clear-ships">Очистить</button>
+          <button type="button" class="btn btn-primary" id="btnReady" data-testid="ready" disabled>Готов!</button>
+        </div>
+      </div>
+
+      <div class="paper place-board-card">
+        <div class="fleet-list" id="fleetList" data-testid="fleet-list"></div>
+        <p class="orient-line">Направление: <b id="orientLabel">горизонтально</b></p>
+        <p class="wait-line" id="placeWait" hidden>Вы готовы. Ждём соперника…</p>
+        <div class="board-scroll">
+          <div id="placeBoard" class="board-host" data-testid="place-board"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- БОЙ -->
+    <section id="screenBattle" class="screen" hidden data-testid="screen-battle">
+      <div class="prompt-banner paper" id="promptBanner" data-testid="prompt-banner">
+        <div class="prompt-kicker" id="promptKicker">Выберите клетку на поле соперника</div>
+        <div class="prompt-main" id="promptMain">Составьте предложение вслух по выбранной клетке</div>
+        <div class="prompt-bits" id="promptBits"></div>
+        <div class="prompt-actions">
+          <button type="button" class="btn btn-fire" id="btnFire" data-testid="fire" disabled>Выстрелить!</button>
+          <label class="toggle">
+            <input type="checkbox" id="instantFire" data-testid="instant-fire" />
+            Стрелять сразу
+          </label>
+        </div>
+      </div>
+
+      <div class="battle-meta paper">
+        <div class="turn-pill" id="turnPill" data-testid="turn-pill">Ваш ход</div>
+        <div class="last-shot" id="lastShot" data-testid="last-shot">Ходов пока нет</div>
+        <div class="board-tabs" id="boardTabs">
+          <button type="button" class="tab active" data-tab="enemy">Поле соперника</button>
+          <button type="button" class="tab" data-tab="mine">Моё поле</button>
+        </div>
+      </div>
+
+      <div class="boards" id="boards">
+        <div class="board-panel paper show-mobile" data-board="enemy" id="panelEnemy">
+          <h3>Поле соперника</h3>
+          <div class="board-scroll">
+            <div id="enemyBoard" class="board-host" data-testid="enemy-board"></div>
+          </div>
+        </div>
+        <div class="board-panel paper" data-board="mine" id="panelMine">
+          <h3>Моё поле</h3>
+          <div class="board-scroll">
+            <div id="myBoard" class="board-host" data-testid="my-board"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="log paper">
+        <h3>Журнал</h3>
+        <ol id="moveLog" data-testid="move-log"></ol>
+      </div>
+    </section>
+  </main>
+
+  <div class="overlay" id="winOverlay" hidden data-testid="win-overlay">
+    <div class="overlay-card paper">
+      <div class="confetti" aria-hidden="true">★ ✦ ★</div>
+      <h2 id="winTitle">Победа!</h2>
+      <p id="winText">Все корабли соперника потоплены.</p>
+      <button type="button" class="btn btn-primary" id="btnPlayAgain" data-testid="play-again">Сыграть ещё (новые слова)</button>
+      <button type="button" class="btn btn-ghost" id="btnWinMenu">В меню</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="netOverlay" hidden data-testid="net-overlay">
+    <div class="overlay-card paper">
+      <h2 id="netTitle">Соединение</h2>
+      <p id="netText">Пытаемся восстановить связь…</p>
+      <button type="button" class="btn btn-primary" id="btnRetry" data-testid="retry">Повторить</button>
+      <button type="button" class="btn btn-ghost" id="btnNetMenu">В меню</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="vocab.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
