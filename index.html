@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <div class="sea-bg" aria-hidden="true"></div>
@@ -54,7 +54,7 @@
           <input id="roomInput" data-testid="room-input" maxlength="80" autocomplete="off" spellcheck="false" placeholder="A7K3P или ссылка" />
           <button type="submit" class="btn btn-secondary" data-testid="join-room">Подключиться</button>
         </div>
-        <p class="hint">Можно вставить целиком ссылку вида ?room=A7K3P — код найдётся сам.</p>
+        <p class="hint">Можно вставить целиком ссылку вида ?room=A7K3P — код найдётся сам. Учитель должен не закрывать свою страницу.</p>
       </form>
 
       <div class="lobby-actions">
@@ -216,8 +216,13 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="vocab.js"></script>
-  <script src="app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js"></script>
+  <script>
+    if (!window.mqtt) {
+      document.write('<script src="https://unpkg.com/mqtt@5.18.1/dist/mqtt.min.js"><\/script>');
+    }
+  </script>
+  <script src="vocab.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
