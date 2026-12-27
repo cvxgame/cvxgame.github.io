@@ -5,7 +5,6 @@
   const ROWS = 9;
   const FORMS = ["+", "+", "+", "−", "−", "−", "?", "?", "?"];
   const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const PEER_PREFIX = "gbs1-";
   const FLEET_SPEC = [
     { id: "s3", size: 3, name: "Крейсер" },
     { id: "s2a", size: 2, name: "Эсминец" },
@@ -21,35 +20,11 @@
     { size: 2, name: "Эсминец", limit: 3 },
     { size: 1, name: "Катер", limit: 4 }
   ];
-  const PEER_OPTS = {
-    debug: 0,
-    host: "0.peerjs.com",
-    port: 443,
-    secure: true,
-    config: {
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "stun:openrelay.metered.ca:80" },
-        {
-          urls: "turn:openrelay.metered.ca:80",
-          username: "openrelayproject",
-          credential: "openrelayproject"
-        },
-        {
-          urls: "turn:openrelay.metered.ca:443",
-          username: "openrelayproject",
-          credential: "openrelayproject"
-        },
-        {
-          urls: "turn:openrelay.metered.ca:443?transport=tcp",
-          username: "openrelayproject",
-          credential: "openrelayproject"
-        }
-      ]
-    }
-  };
-
+  const MQTT_BROKERS = [
+    "wss://broker.emqx.io:8084/mqtt",
+    "wss://broker.hivemq.com:8884/mqtt",
+    "wss://test.mosquitto.org:8081"
+  ];
   const $ = (id) => document.getElementById(id);
 
   const ui = {
@@ -108,9 +83,13 @@
     role: null, // host | guest | bot
     roomCode: "",
     config: null,
-    peer: null,
-    conn: null,
-    peerReady: false,
+    mqtt: null,
+    mqttReady: false,
+    mqttBrokerIndex: 0,
+    transport: null,
+    sessionId: "",
+    seenMids: {},
+    netTimers: [],
     connected: false,
     myGrid: emptyGrid(),
     myShips: [],
@@ -885,50 +864,85 @@
 
   /* ---------- networking ---------- */
 
-  function peerAvailable() {
-    return typeof window.Peer === "function";
+  function mqttAvailable() {
+    return window.mqtt && typeof window.mqtt.connect === "function";
+  }
+
+  function netAvailable() {
+    return mqttAvailable();
+  }
+
+  function clearNetTimers() {
+    (state.netTimers || []).forEach((id) => clearTimeout(id));
+    state.netTimers = [];
+  }
+
+  function later(fn, ms) {
+    const id = setTimeout(fn, ms);
+    state.netTimers.push(id);
+    return id;
+  }
+
+  function roomTopic(code) {
+    return "gbs1/" + code + "/bus";
+  }
+
+  function makeSessionId() {
+    return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   }
 
   function destroyPeer() {
     state.intentionalClose = true;
-    try { if (state.conn) state.conn.close(); } catch (e) {}
-    try { if (state.peer) state.peer.destroy(); } catch (e) {}
-    state.conn = null;
-    state.peer = null;
+    clearNetTimers();
+    try { if (state.mqtt) state.mqtt.end(true); } catch (e) {}
+    state.mqtt = null;
     state.connected = false;
-    state.peerReady = false;
+    state.mqttReady = false;
+    state.transport = null;
     setTimeout(() => { state.intentionalClose = false; }, 50);
   }
 
   function send(msg) {
-    if (state.conn && state.conn.open) {
-      state.conn.send(msg);
+    if (!msg) return;
+    publishMqtt(msg);
+  }
+
+  function publishMqtt(msg) {
+    if (!state.mqtt || !state.mqttReady || !state.roomCode) return;
+    const envelope = {
+      v: 1,
+      from: state.role,
+      sid: state.sessionId,
+      mid: makeSessionId(),
+      payload: msg
+    };
+    try {
+      state.mqtt.publish(roomTopic(state.roomCode), JSON.stringify(envelope), { qos: 1 });
+    } catch (e) {}
+  }
+
+  function markLinked(transport) {
+    if (state.connected && state.transport && state.transport !== transport) return;
+    const first = !state.connected;
+    state.connected = true;
+    state.transport = transport;
+    state.retryCount = 0;
+    ui.netOverlay.hidden = true;
+    setStatus("ok", "Соперник на связи");
+    if (state.role === "host") {
+      ui.waitLine.textContent = "Ученик подключился. Можно начинать.";
+      if (first) send({ type: "config", config: state.config, roleHint: "guest" });
+    }
+    if (state.role === "guest" && first) {
+      send({ type: "hello" });
     }
   }
 
-  function bindConn(conn) {
-    state.conn = conn;
-    conn.on("open", () => {
-      state.connected = true;
-      state.retryCount = 0;
-      ui.netOverlay.hidden = true;
-      setStatus("ok", "Соперник на связи");
-      if (state.role === "host") {
-        ui.waitLine.textContent = "Ученик подключился. Можно начинать.";
-        send({ type: "config", config: state.config, roleHint: "guest" });
-      }
-      if (state.role === "guest") {
-        send({ type: "hello" });
-      }
-    });
-    conn.on("data", onData);
-    conn.on("close", onConnLost);
-    conn.on("error", () => onConnLost());
-  }
-
-  function onConnLost() {
+  function onConnLost(source) {
     if (state.intentionalClose) return;
+    if (source && source !== "mqtt") return;
     state.connected = false;
+    state.transport = null;
     setStatus("bad", "Связь потеряна");
     if (state.screen === "lobby") return;
     ui.netTitle.textContent = "Связь потеряна";
@@ -936,17 +950,165 @@
     ui.netOverlay.hidden = false;
     if (state.retryCount < 4) {
       state.retryCount += 1;
-      setTimeout(() => retryConnection(), 800 * state.retryCount);
+      later(() => retryConnection(), 800 * state.retryCount);
     }
   }
 
   function retryConnection() {
     if (state.role === "host") {
-      if (!state.peer || state.peer.destroyed) createHostPeer(state.roomCode, true);
-      else setStatus("", "Ждём повторного подключения ученика…");
+      startHostNet(state.roomCode, true);
+      setStatus("", "Ждём повторного подключения ученика…");
     } else if (state.role === "guest") {
       joinRoom(state.roomCode, true);
     }
+  }
+
+  function handleMqttPayload(raw) {
+    let env = null;
+    try { env = JSON.parse(String(raw || "")); } catch (e) { return; }
+    if (!env || env.v !== 1 || !env.payload || !env.from) return;
+    if (env.sid && env.sid === state.sessionId) return;
+    if (env.from === state.role) return;
+    if (env.mid) {
+      if (state.seenMids[env.mid]) return;
+      state.seenMids[env.mid] = Date.now();
+    }
+    const msg = env.payload;
+    if (msg.type === "presence" || msg.type === "hello") {
+      if (state.role === "host" && env.from === "guest") {
+        markLinked("mqtt");
+        publishMqtt({ type: "presence", role: "host" });
+      }
+      if (state.role === "guest" && env.from === "host") {
+        if (!state.connected) setStatus("", "Комната найдена, получаем слова…");
+      }
+    }
+    if (msg.type === "ping") {
+      if (!state.connected && state.role === "host" && env.from === "guest") markLinked("mqtt");
+      return;
+    }
+    if (msg.type !== "presence" && msg.type !== "ping") onData(msg);
+    if (msg.type === "config" && state.role === "guest") markLinked("mqtt");
+  }
+
+  function connectMqtt(code, role, brokerIndex) {
+    if (!mqttAvailable()) return;
+    const idx = brokerIndex || 0;
+    if (idx >= MQTT_BROKERS.length) {
+      if (!state.connected) {
+        setStatus("bad", "Сервер связи не отвечает");
+        showError("Не получилось связаться с сервером игры. Обновите страницу и попробуйте ещё раз.");
+      }
+      return;
+    }
+    state.mqttBrokerIndex = idx;
+    const url = MQTT_BROKERS[idx];
+    const clientId = "gbs1_" + code + "_" + role + "_" + makeSessionId();
+    let settled = false;
+    let client;
+    try {
+      client = window.mqtt.connect(url, {
+        clientId: clientId,
+        clean: true,
+        keepalive: 20,
+        reconnectPeriod: 2500,
+        connectTimeout: 7000,
+        protocolVersion: 4
+      });
+    } catch (e) {
+      connectMqtt(code, role, idx + 1);
+      return;
+    }
+    state.mqtt = client;
+    const failOver = () => {
+      if (settled || state.mqtt !== client) return;
+      settled = true;
+      try { client.end(true); } catch (e) {}
+      if (state.mqtt === client) {
+        state.mqtt = null;
+        state.mqttReady = false;
+      }
+      if (!state.connected) connectMqtt(code, role, idx + 1);
+    };
+    const timer = later(failOver, 8000);
+    client.on("connect", () => {
+      if (state.mqtt !== client) return;
+      settled = true;
+      clearTimeout(timer);
+      state.mqttReady = true;
+      if (role === "host" && !state.connected) setStatus("", "Открываем комнату…");
+      client.subscribe(roomTopic(code), { qos: 1 }, () => {
+        publishMqtt({ type: "presence", role: role });
+        if (role === "host") {
+          if (!state.connected) {
+            setStatus("ok", "Комната открыта, ждём ученика");
+            ui.roomCode.textContent = code;
+            ui.inviteLink.value = inviteUrl(code);
+            ui.waitLine.textContent = "Ждём ученика…";
+          }
+        } else if (!state.connected) {
+          setStatus("", "Ищем комнату " + code + "…");
+          publishMqtt({ type: "hello" });
+        }
+      });
+    });
+    client.on("message", (topic, payload) => {
+      if (state.mqtt !== client) return;
+      if (topic !== roomTopic(state.roomCode)) return;
+      handleMqttPayload(payload);
+    });
+    client.on("reconnect", () => {
+      if (state.mqtt !== client) return;
+      if (!state.connected) setStatus("", "Переподключаемся к серверу связи…");
+    });
+    client.on("error", () => {
+      if (state.mqtt !== client) return;
+      if (!settled) failOver();
+    });
+    client.on("close", () => {
+      if (state.mqtt !== client) return;
+      if (state.intentionalClose) return;
+      if (state.transport === "mqtt" && state.connected) onConnLost("mqtt");
+    });
+  }
+
+  function startPresenceLoop() {
+    const beat = () => {
+      if (state.intentionalClose || !state.roomCode) return;
+      if (state.mqttReady) {
+        publishMqtt({ type: "presence", role: state.role });
+        if (state.role === "guest" && !state.connected) publishMqtt({ type: "hello" });
+        if (state.connected) publishMqtt({ type: "ping" });
+      }
+      later(beat, state.connected ? 4000 : 1500);
+    };
+    later(beat, 1500);
+  }
+
+  function startHostNet(code, isRetry) {
+    if (!netAvailable()) {
+      showError("Не удалось загрузить модуль связи. Проверьте интернет и обновите страницу.");
+      return;
+    }
+    if (!isRetry) {
+      destroyPeer();
+      state.sessionId = makeSessionId();
+      state.seenMids = {};
+    }
+    state.role = "host";
+    state.roomCode = code;
+    if (!state.sessionId) state.sessionId = makeSessionId();
+    setStatus("", "Создаём комнату…");
+    ui.roomCode.textContent = code;
+    ui.inviteLink.value = inviteUrl(code);
+    if (!state.mqttReady) connectMqtt(code, "host", 0);
+    if (!isRetry) startPresenceLoop();
+    later(() => {
+      if (state.role === "host" && !state.mqttReady) {
+        setStatus("bad", "Сервер связи не отвечает");
+        showError("Не получилось открыть комнату. Обновите страницу и попробуйте ещё раз.");
+      }
+    }, 10000);
   }
 
   function onData(msg) {
@@ -1017,64 +1179,6 @@
     }
   }
 
-  function createHostPeer(code, isRetry) {
-    if (!peerAvailable()) {
-      showError("Не удалось загрузить модуль связи. Проверьте интернет и обновите страницу.");
-      return;
-    }
-    if (!isRetry) destroyPeer();
-    state.role = "host";
-    state.roomCode = code;
-    setStatus("", "Создаём комнату…");
-    const peer = new Peer(PEER_PREFIX + code, PEER_OPTS);
-    state.peer = peer;
-    peer.on("open", () => {
-      state.peerReady = true;
-      setStatus("ok", "Комната открыта, ждём ученика");
-      ui.roomCode.textContent = code;
-      ui.inviteLink.value = inviteUrl(code);
-      ui.waitLine.textContent = "Ждём ученика…";
-    });
-    peer.on("connection", (conn) => {
-      if (state.conn && state.conn.open) {
-        try { conn.close(); } catch (e) {}
-        return;
-      }
-      bindConn(conn);
-    });
-    peer.on("disconnected", () => {
-      setStatus("", "Переподключаемся к серверу связи…");
-      try { peer.reconnect(); } catch (e) {}
-    });
-    peer.on("error", (err) => {
-      const type = err && err.type;
-      if (type === "unavailable-id") {
-        createRoom();
-        return;
-      }
-      if (type === "peer-unavailable") {
-        setStatus("bad", "Ученик пока не в сети");
-        return;
-      }
-      setStatus("bad", "Ошибка связи");
-      showError(friendlyPeerError(err));
-      ui.netTitle.textContent = "Не удалось создать комнату";
-      ui.netText.textContent = friendlyPeerError(err);
-      if (state.screen !== "lobby") ui.netOverlay.hidden = false;
-    });
-  }
-
-  function friendlyPeerError(err) {
-    const type = err && err.type;
-    if (type === "browser-incompatible") return "Этот браузер не поддерживает онлайн-игру. Откройте Chrome, Edge или Safari.";
-    if (type === "network" || type === "server-error" || type === "socket-error" || type === "socket-closed") {
-      return "Нет связи с сервером игры. Проверьте интернет и попробуйте ещё раз.";
-    }
-    if (type === "peer-unavailable") return "Комната не найдена. Проверьте код или попросите учителя создать комнату заново.";
-    if (type === "unavailable-id") return "Этот код уже занят. Создайте комнату ещё раз.";
-    return "Не получилось установить соединение. Попробуйте ещё раз.";
-  }
-
   function createRoom() {
     showError("");
     state.mode = selectedMode();
@@ -1088,7 +1192,9 @@
     ui.setupLead.textContent = "Отправьте ученику код или ссылку.";
     showScreen("setup");
     renderPreview();
-    createHostPeer(code, false);
+    state.sessionId = makeSessionId();
+    state.seenMids = {};
+    startHostNet(code, false);
   }
 
   function joinRoom(code, isRetry) {
@@ -1097,7 +1203,7 @@
       showError("Введите 5-значный код комнаты или вставьте ссылку учителя.");
       return;
     }
-    if (!peerAvailable()) {
+    if (!netAvailable()) {
       showError("Не удалось загрузить модуль связи. Проверьте интернет и обновите страницу.");
       return;
     }
@@ -1105,38 +1211,27 @@
     destroyPeer();
     state.role = "guest";
     state.roomCode = clean;
+    state.sessionId = makeSessionId();
+    state.seenMids = {};
+    if (!isRetry) state.retryCount = 0;
     setStatus("", "Подключаемся к комнате " + clean + "…");
-    const peer = new Peer(PEER_OPTS);
-    state.peer = peer;
-    peer.on("open", () => {
-      state.peerReady = true;
-      setStatus("", "Ищем комнату " + clean + "…");
-      const conn = peer.connect(PEER_PREFIX + clean, { reliable: true });
-      bindConn(conn);
-      setTimeout(() => {
-        if (!state.connected) {
-          setStatus("bad", "Комната не отвечает");
-          showError("Не удалось войти в комнату. Проверьте код и попросите учителя не закрывать свою страницу.");
-          if (state.retryCount < 3) {
-            state.retryCount += 1;
-            setTimeout(() => joinRoom(clean, true), 1200);
-          }
-        }
-      }, 7000);
-    });
-    setTimeout(() => {
-      if (!state.peerReady && state.role === "guest") {
+    connectMqtt(clean, "guest", 0);
+    startPresenceLoop();
+    later(() => {
+      if (state.role !== "guest" || state.roomCode !== clean || state.connected) return;
+      setStatus("bad", "Комната не отвечает");
+      showError("Не удалось войти в комнату. Проверьте код и попросите учителя не закрывать свою страницу.");
+      if (state.retryCount < 3) {
+        state.retryCount += 1;
+        later(() => joinRoom(clean, true), 1500);
+      }
+    }, 12000);
+    later(() => {
+      if (state.role === "guest" && !state.connected && !state.mqttReady) {
         setStatus("bad", "Сервер связи не отвечает");
         showError("Не получилось связаться с сервером игры. Обновите страницу и попробуйте ещё раз.");
       }
-    }, 8000);
-    peer.on("error", (err) => {
-      setStatus("bad", "Ошибка подключения");
-      showError(friendlyPeerError(err));
-    });
-    peer.on("disconnected", () => {
-      try { peer.reconnect(); } catch (e) {}
-    });
+    }, 10000);
   }
 
   function startBot() {
