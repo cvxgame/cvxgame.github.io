@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=13" />
+  <link rel="stylesheet" href="styles.css?v=14" />
 </head>
 <body>
   <div class="sea-bg" aria-hidden="true"></div>
@@ -44,18 +44,7 @@
       <h2 class="lobby-title">Выберите режим</h2>
       <p class="lead">Создайте комнату или подключитесь к учителю. Перед выстрелом составьте предложение вслух.</p>
 
-      <div class="mode-grid" role="radiogroup" aria-label="Режим грамматики">
-        <label class="mode-card">
-          <input type="radio" name="mode" value="tenses" checked />
-          <strong>Present Simple и Present Continuous</strong>
-          <span>Маркеры времени, глаголы, Mary / her friends</span>
-        </label>
-        <label class="mode-card">
-          <input type="radio" name="mode" value="quantifiers" />
-          <strong>Квантификаторы</strong>
-          <span>little, a few, some, many, much · there is / he has got</span>
-        </label>
-      </div>
+      <div class="mode-grid" role="radiogroup" aria-label="Режим грамматики"></div>
 
       <form id="joinForm" class="join-box" data-testid="join-form">
         <label for="roomInput">Есть код или ссылка от учителя?</label>
@@ -131,7 +120,7 @@
 
       <div class="setup-controls" id="setupControls">
         <div class="setup-tabs" id="setupTabs" role="tablist" aria-label="Слова на поле">
-          <button type="button" class="tab active" data-words="random" data-testid="tab-random">Случайные слова</button>
+          <button type="button" class="tab active" data-words="random" data-testid="tab-random">Слова режима</button>
           <button type="button" class="tab" data-words="custom" data-testid="tab-custom">Свои слова</button>
         </div>
         <p class="hint" id="customWordsHint" hidden>Нажмите на подпись в таблице поля и впишите слово сразу туда. Подсказка перед выстрелом соберётся из этого текста. Формы +, − и ? остаются на своих строках.</p>
@@ -264,7 +253,7 @@
       document.write('<script src="https://unpkg.com/mqtt@5.18.1/dist/mqtt.min.js"><\/script>');
     }
   </script>
-  <script src="vocab.js?v=4"></script>
-  <script src="app.js?v=9"></script>
+  <script src="vocab.js?v=5"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
