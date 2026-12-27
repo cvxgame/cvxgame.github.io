@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <div class="sea-bg" aria-hidden="true"></div>
@@ -134,21 +134,7 @@
           <button type="button" class="tab active" data-words="random" data-testid="tab-random">Случайные слова</button>
           <button type="button" class="tab" data-words="custom" data-testid="tab-custom">Свои слова</button>
         </div>
-        <p class="hint" id="customWordsHint" hidden>Впишите слова в клетки поля. Подсказка перед выстрелом соберётся из вашего текста. Формы +, − и ? остаются на своих строках.</p>
-        <div class="custom-editor" id="customEditor" hidden data-testid="custom-editor">
-          <div class="custom-heads">
-            <label>Слева
-              <input id="customLeftLabel" data-testid="custom-left" maxlength="32" />
-            </label>
-            <label>Справа
-              <input id="customRightLabel" data-testid="custom-right" maxlength="32" />
-            </label>
-          </div>
-          <p class="custom-caption">Столбцы</p>
-          <div class="custom-grid cols" id="customCols"></div>
-          <p class="custom-caption">Строки</p>
-          <div class="custom-grid rows" id="customRows"></div>
-        </div>
+        <p class="hint" id="customWordsHint" hidden>Нажмите на подпись в таблице поля и впишите слово сразу туда. Подсказка перед выстрелом соберётся из этого текста. Формы +, − и ? остаются на своих строках.</p>
         <div class="field" id="subjectField">
           <label for="subjectPair">Подлежащие (слева / справа)</label>
           <select id="subjectPair" data-testid="subject-pair"></select>
@@ -279,6 +265,6 @@
     }
   </script>
   <script src="vocab.js?v=4"></script>
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
