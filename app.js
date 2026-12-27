@@ -1254,6 +1254,7 @@
   }
 
   function continueSave(save) {
+    if (!requireTeacher()) return;
     if (!validSave(save)) {
       toast("Это сохранение не открывается");
       return;
@@ -1828,6 +1829,7 @@
   }
 
   function createRoom() {
+    if (!requireTeacher()) return;
     showError("");
     state.mode = selectedMode();
     state.config = generateConfig(state.mode);
@@ -1887,6 +1889,7 @@
   }
 
   function startBot() {
+    if (!requireTeacher()) return;
     destroyPeer();
     state.role = "bot";
     state.mode = selectedMode();
@@ -2068,11 +2071,149 @@
     if (!state.selectedShot) updatePrompt();
   }
 
+  let teacherSession = null;
+
+  function requireTeacher() {
+    if (teacherSession) return true;
+    toast("Сначала введите код учителя");
+    return false;
+  }
+
+  function setAccessError(id, text) {
+    const node = $(id);
+    if (!node) return;
+    node.hidden = !text;
+    node.textContent = text || "";
+  }
+
+  function renderIssuedList() {
+    const host = $("issuedList");
+    if (!host || !window.TeacherAccess) return;
+    host.innerHTML = "";
+    TeacherAccess.issued().forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "issued-item";
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      const id = document.createElement("span");
+      id.textContent = "Номер кода: " + item.id;
+      row.appendChild(name);
+      row.appendChild(id);
+      host.appendChild(row);
+    });
+  }
+
+  function applyAccessUi() {
+    const locked = !teacherSession;
+    document.body.classList.toggle("access-locked", locked);
+    const lockedBox = $("accessLocked");
+    const openBox = $("accessOpen");
+    if (lockedBox) lockedBox.hidden = !locked;
+    if (openBox) openBox.hidden = locked;
+    if (!locked && $("accessWho")) $("accessWho").textContent = teacherSession.name;
+    const ownerReady = !!(window.TeacherAccess && TeacherAccess.savedOwner());
+    if ($("btnOwnerPanel")) $("btnOwnerPanel").hidden = locked || !ownerReady;
+    if (ownerReady) {
+      if ($("ownerBox")) $("ownerBox").hidden = false;
+      if ($("ownerTools")) $("ownerTools").hidden = false;
+      renderIssuedList();
+    }
+  }
+
+  async function restoreAccess() {
+    if (!window.TeacherAccess || !window.crypto || !crypto.subtle) {
+      teacherSession = null;
+      applyAccessUi();
+      return;
+    }
+    const saved = TeacherAccess.savedAccess();
+    teacherSession = saved ? await TeacherAccess.readCode(saved) : null;
+    if (saved && !teacherSession) TeacherAccess.clearAccess();
+    applyAccessUi();
+  }
+
+  async function unlockOwner(secret) {
+    if (!window.TeacherAccess) return;
+    const clean = String(secret || "").trim();
+    const ok = clean && await TeacherAccess.ownerSecretWorks(clean);
+    if (!ok) {
+      setAccessError("ownerError", "Ключ владельца не подходит.");
+      return;
+    }
+    setAccessError("ownerError", "");
+    TeacherAccess.saveOwner(clean);
+    if (!teacherSession) {
+      const mine = await TeacherAccess.issue("Владелец", clean);
+      TeacherAccess.saveAccess(mine.code);
+      teacherSession = mine;
+    }
+    applyAccessUi();
+    toast("Вы вошли как владелец");
+  }
+
+  function bindAccess() {
+    const form = $("accessForm");
+    if (!form || !window.TeacherAccess) return;
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setAccessError("accessError", "");
+      const session = await TeacherAccess.readCode($("accessCode").value);
+      if (!session) {
+        setAccessError("accessError", "Этот код не подходит.");
+        return;
+      }
+      TeacherAccess.saveAccess(session.code);
+      teacherSession = session;
+      $("accessCode").value = "";
+      applyAccessUi();
+      toast("Доступ открыт");
+    });
+    $("btnAccessOut").addEventListener("click", () => {
+      TeacherAccess.clearAccess();
+      teacherSession = null;
+      $("ownerBox").hidden = true;
+      applyAccessUi();
+    });
+    $("btnOwner").addEventListener("click", () => {
+      $("ownerBox").hidden = false;
+      $("ownerKey").focus();
+    });
+    $("btnOwnerPanel").addEventListener("click", () => {
+      $("ownerBox").hidden = false;
+      $("teacherName").focus();
+    });
+    $("btnOwnerSave").addEventListener("click", () => unlockOwner($("ownerKey").value));
+    $("btnIssue").addEventListener("click", async () => {
+      setAccessError("ownerError", "");
+      try {
+        const made = await TeacherAccess.issue($("teacherName").value, TeacherAccess.savedOwner());
+        TeacherAccess.rememberIssued(made);
+        $("issuedCode").hidden = false;
+        $("issuedCode").value = made.code;
+        $("btnCopyIssued").hidden = false;
+        $("teacherName").value = "";
+        renderIssuedList();
+        toast("Код создан");
+      } catch (err) {
+        setAccessError("ownerError", err && err.message ? err.message : "Не получилось создать код.");
+      }
+    });
+    $("btnCopyIssued").addEventListener("click", () => copyText($("issuedCode").value, "Код скопирован"));
+    $("btnOwnerForget").addEventListener("click", () => {
+      TeacherAccess.clearOwner();
+      $("ownerTools").hidden = true;
+      $("ownerBox").hidden = true;
+      $("btnOwnerPanel").hidden = true;
+      toast("Ключ владельца забыт на этом устройстве");
+    });
+  }
+
   function bind() {
     fillModeCards();
     fillSubjectSelect();
     ui.instantFire.checked = localStorage.getItem("gbs-instant") === "1";
 
+    bindAccess();
     $("btnCreate").addEventListener("click", createRoom);
     $("btnShowJoin").addEventListener("click", () => {
       ui.joinForm.hidden = false;
@@ -2258,6 +2399,7 @@
     bind();
     showScreen("lobby");
     renderSaveList();
+    restoreAccess();
     bootFromUrl();
   }
 

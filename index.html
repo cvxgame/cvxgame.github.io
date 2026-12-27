@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=15" />
+  <link rel="stylesheet" href="styles.css?v=16" />
 </head>
-<body>
+<body class="access-locked">
   <div class="sea-bg" aria-hidden="true"></div>
 
   <div class="app-shell">
@@ -40,11 +40,54 @@
           <p class="hero-lead">Грамматика вслух, потом выстрел. Поле 8×9, формы + / − / ?.</p>
         </div>
       </div>
-      <p class="kicker lobby-kicker">Настройки игры</p>
-      <h2 class="lobby-title">Выберите режим</h2>
-      <p class="lead">Создайте комнату или подключитесь к учителю. Перед выстрелом составьте предложение вслух.</p>
+      <section class="access-box" id="accessBox" data-testid="access-box">
+        <div id="accessLocked">
+          <p class="kicker">Доступ учителя</p>
+          <h2 class="lobby-title">Введите код доступа</h2>
+          <p class="lead">Создать игру может только учитель, которому владелец сайта выдал личный код. Ученик входит по коду или ссылке комнаты.</p>
+          <form id="accessForm" class="join-row">
+            <input id="accessCode" data-testid="access-code" autocomplete="off" spellcheck="false" placeholder="Код учителя" />
+            <button type="submit" class="btn btn-primary" data-testid="access-open">Открыть доступ</button>
+          </form>
+          <p class="hint" id="accessError" hidden></p>
+          <button type="button" class="btn btn-ghost btn-small" id="btnOwner" data-testid="owner-open">Я владелец сайта</button>
+        </div>
+        <div id="accessOpen" hidden>
+          <p class="lead">Доступ открыт: <strong id="accessWho" data-testid="access-who"></strong></p>
+          <div class="join-row">
+            <button type="button" class="btn btn-secondary btn-small" id="btnOwnerPanel" data-testid="owner-panel" hidden>Выдать доступ учителю</button>
+            <button type="button" class="btn btn-ghost btn-small" id="btnAccessOut" data-testid="access-out">Выйти</button>
+          </div>
+        </div>
+        <div id="ownerBox" hidden>
+          <label for="ownerKey">Ключ владельца</label>
+          <div class="join-row">
+            <input id="ownerKey" data-testid="owner-key" type="password" autocomplete="off" spellcheck="false" placeholder="Ключ владельца" />
+            <button type="button" class="btn btn-secondary" id="btnOwnerSave" data-testid="owner-save">Войти как владелец</button>
+          </div>
+          <div id="ownerTools" hidden>
+            <label for="teacherName">Имя учителя</label>
+            <div class="join-row">
+              <input id="teacherName" data-testid="teacher-name" maxlength="40" autocomplete="off" placeholder="Например, Анна" />
+              <button type="button" class="btn btn-primary" id="btnIssue" data-testid="issue-code">Создать код</button>
+            </div>
+            <p class="hint">Отправьте этот код учителю. Он введёт его один раз, и браузер запомнит доступ.</p>
+            <textarea id="issuedCode" data-testid="issued-code" readonly rows="3" hidden></textarea>
+            <div class="join-row">
+              <button type="button" class="btn btn-secondary btn-small" id="btnCopyIssued" data-testid="copy-issued" hidden>Скопировать код</button>
+              <button type="button" class="btn btn-ghost btn-small" id="btnOwnerForget" data-testid="owner-forget">Забыть ключ владельца</button>
+            </div>
+            <div id="issuedList" class="issued-list" data-testid="issued-list"></div>
+          </div>
+          <p class="hint" id="ownerError" hidden></p>
+        </div>
+      </section>
 
-      <div class="mode-grid" role="radiogroup" aria-label="Режим грамматики"></div>
+      <p class="kicker lobby-kicker teacher-only">Настройки игры</p>
+      <h2 class="lobby-title teacher-only">Выберите режим</h2>
+      <p class="lead teacher-only">Создайте комнату или подключитесь к учителю. Перед выстрелом составьте предложение вслух.</p>
+
+      <div class="mode-grid teacher-only" role="radiogroup" aria-label="Режим грамматики"></div>
 
       <form id="joinForm" class="join-box" data-testid="join-form">
         <label for="roomInput">Есть код или ссылка от учителя?</label>
@@ -55,13 +98,13 @@
         <p class="hint">Можно вставить целиком ссылку вида ?room=A7K3P — код найдётся сам. Учитель должен не закрывать свою страницу.</p>
       </form>
 
-      <div class="lobby-actions">
+      <div class="lobby-actions teacher-only">
         <button type="button" class="btn btn-primary" id="btnCreate" data-testid="create-room">Создать онлайн-комнату</button>
         <button type="button" class="btn btn-bot" id="btnBot" data-testid="bot-mode">Тренировка с ботом</button>
       </div>
       <button type="button" id="btnShowJoin" data-testid="show-join" hidden>Подключиться</button>
 
-      <section class="saves-panel" id="savesPanel" data-testid="saves-panel">
+      <section class="saves-panel teacher-only" id="savesPanel" data-testid="saves-panel">
         <h3>Сохранённые игры</h3>
         <p class="hint">У каждого ученика своё сохранение. Его можно продолжить в этом браузере или скачать файлом.</p>
         <div id="saveList" class="save-list" data-testid="save-list"></div>
@@ -254,6 +297,7 @@
     }
   </script>
   <script src="vocab.js?v=9"></script>
-  <script src="app.js?v=10"></script>
+  <script src="access.js?v=1"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>
