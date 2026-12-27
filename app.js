@@ -431,7 +431,7 @@
     const corner1 = document.createElement("div");
     corner1.className = "corner";
     corner1.style.gridColumn = "span 2";
-    corner1.style.background = "#eaf3f8";
+    corner1.style.background = "";
     board.appendChild(corner1);
 
     const left = document.createElement("div");
@@ -447,7 +447,7 @@
     const corner2 = document.createElement("div");
     corner2.className = "corner";
     corner2.style.gridColumn = "span 2";
-    corner2.style.background = "#f7fbfe";
+    corner2.style.background = "";
     board.appendChild(corner2);
 
     config.columns.forEach((col, c) => {
@@ -455,6 +455,8 @@
       h.className = "colh" + (c === 4 ? " split-v" : "");
       const span = document.createElement("span");
       span.textContent = col.text;
+      h.title = col.text;
+      span.title = col.text;
       h.appendChild(span);
       board.appendChild(h);
     });

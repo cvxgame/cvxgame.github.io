@@ -6,6 +6,9 @@
   <title>Грамматический морской бой</title>
   <meta name="description" content="Онлайн морской бой на двоих для уроков английского: Present Simple, Present Continuous и квантификаторы." />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -15,7 +18,7 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">⚓</span>
       <div>
-        <h1>Грамматический морской бой</h1>
+        <h1>Морской бой: English Battle</h1>
         <p class="tagline">Составьте предложение вслух — и стреляйте!</p>
       </div>
     </div>
@@ -28,8 +31,9 @@
   <main>
     <!-- ЛОББИ -->
     <section id="screenLobby" class="screen paper" data-testid="screen-lobby">
-      <h2>Выберите режим и способ игры</h2>
-      <p class="lead">Поле 8×9, как в тетради: сектора подлежащих и формы <b>+</b> / <b>−</b> / <b>?</b>. Ученики говорят предложение вслух.</p>
+      <p class="kicker">Онлайн · 2 игрока</p>
+      <h2>Настройки игры</h2>
+      <p class="lead">Выберите режим грамматики и создайте комнату или подключитесь к учителю. Поле 8×9, формы <b>+</b> / <b>−</b> / <b>?</b>.</p>
 
       <div class="mode-grid" role="radiogroup" aria-label="Режим грамматики">
         <label class="mode-card">
@@ -45,8 +49,8 @@
       </div>
 
       <div class="lobby-actions">
-        <button type="button" class="btn btn-primary" id="btnCreate" data-testid="create-room">Учитель · Создать комнату</button>
-        <button type="button" class="btn btn-secondary" id="btnShowJoin" data-testid="show-join">Ученик · Подключиться</button>
+        <button type="button" class="btn btn-primary" id="btnCreate" data-testid="create-room">Создать онлайн-комнату</button>
+        <button type="button" class="btn btn-secondary" id="btnShowJoin" data-testid="show-join">Подключиться</button>
         <button type="button" class="btn btn-bot" id="btnBot" data-testid="bot-mode">Тренировка с ботом</button>
       </div>
 
