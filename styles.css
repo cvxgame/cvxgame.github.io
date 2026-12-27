@@ -25,59 +25,45 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: #06101c;
+}
 body {
   font-family: Nunito, "Segoe UI", "Trebuchet MS", sans-serif;
   color: var(--ink);
   min-height: 100vh;
-  background: #07111f;
+  background-color: #06101c;
+  background-image: url("img/night-sea-banner.jpg");
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
 }
 
 .sea-bg {
   position: fixed;
   inset: 0;
-  z-index: -1;
-  background:
-    radial-gradient(700px 280px at 78% 8%, rgba(255, 236, 190, 0.18), transparent 42%),
-    radial-gradient(900px 420px at 10% 0%, rgba(70, 120, 210, 0.22), transparent 55%),
-    linear-gradient(180deg, #0a1830 0%, #07111f 48%, #06101c 100%);
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(4, 10, 24, 0.08) 0%, rgba(4, 10, 24, 0.16) 55%, rgba(4, 10, 24, 0.28) 100%);
 }
 
 .app-shell {
-  display: grid;
-  grid-template-columns: 220px 1fr;
+  position: relative;
+  z-index: 1;
+  display: block;
   min-height: 100vh;
+  width: 100%;
 }
-.sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  padding: 22px 16px;
-  border-right: 1px solid rgba(150, 184, 240, 0.12);
-  background:
-    linear-gradient(180deg, rgba(4, 12, 28, 0.62) 0%, rgba(4, 12, 28, 0.28) 42%, rgba(4, 12, 28, 0.18) 100%),
-    url("img/night-sea-sidebar.jpg") center / cover no-repeat;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.app-main {
+  min-width: 0;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
 }
-.side-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  text-align: center;
-}
-.side-brand strong { font-size: 1.15rem; }
-.side-brand span { color: var(--muted); font-size: 0.82rem; font-weight: 700; }
-.side-note {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-weight: 700;
-  line-height: 1.4;
-  text-align: center;
-}
-.app-main { min-width: 0; }
 
 .topbar {
   display: flex;
@@ -418,7 +404,11 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
   font-weight: 800; color: var(--blue-2);
 }
 .file-load input { color: var(--ink); font: inherit; }
+.student-save-bar { margin-top: 12px; }
+.student-save-bar:empty { display: none; }
 .student-field { margin: 8px 0 4px; }
+#battleStudentSlot .student-field { margin: 0; }
+#battleStudentSlot .student-field .hint { display: none; }
 .student-field input {
   min-width: min(240px, 100%);
   border: 1px solid rgba(150, 184, 240, 0.22);
@@ -596,15 +586,8 @@ kbd {
   padding: 1px 6px;
 }
 
-@media (min-width: 1181px) {
-  .topbar { justify-content: flex-end; min-height: 52px; }
-  .topbar .brand { display: none; }
-}
-
 @media (max-width: 1180px) {
   :root { --cell: 42px; --label: 120px; }
-  .app-shell { grid-template-columns: 1fr; }
-  .sidebar { display: none; }
   .boards { grid-template-columns: 1fr; }
   .board-tabs { display: flex; }
   .board-panel { display: none; }
@@ -637,4 +620,9 @@ kbd {
   .hero, .prompt-banner {
     background-position: 70% 18%;
   }
+  body {
+    background-position: 62% center;
+  }
+  main { padding: 8px 12px 36px; }
+  .topbar { padding: 14px 12px 6px; }
 }

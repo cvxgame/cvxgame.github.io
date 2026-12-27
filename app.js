@@ -176,12 +176,28 @@
     ui.statusText.textContent = text;
   }
 
+  function mountStudentField() {
+    const field = ui.studentField;
+    if (!field) return;
+    const slot = state.screen === "place"
+      ? $("placeStudentSlot")
+      : state.screen === "battle"
+        ? $("battleStudentSlot")
+        : $("setupStudentSlot");
+    if (slot && field.parentElement !== slot) slot.appendChild(field);
+    const guest = state.role === "guest";
+    field.hidden = guest || state.screen === "lobby";
+    const placeSlot = $("placeStudentSlot");
+    if (placeSlot) placeSlot.hidden = guest || state.screen !== "place";
+  }
+
   function showScreen(name) {
     state.screen = name;
     ui.lobby.hidden = name !== "lobby";
     ui.setup.hidden = name !== "setup";
     ui.place.hidden = name !== "place";
     ui.battle.hidden = name !== "battle";
+    mountStudentField();
   }
 
   function selectedMode() {
@@ -1153,6 +1169,7 @@
     ui.setupLead.textContent = "Отправьте ученику новую ссылку. Партия " + save.studentName + " продолжится с сохранённого места.";
     ui.waitLine.textContent = "Ждём ученика, чтобы продолжить сохранение…";
     showScreen("setup");
+    history.replaceState({}, "", inviteUrl(code));
     state.sessionId = makeSessionId();
     state.seenMids = {};
     startHostNet(code, false);
@@ -1618,20 +1635,31 @@
         state.mode = msg.config.mode;
         state.wordsMode = msg.config.custom ? "custom" : "random";
         if (state.role === "guest") {
-          ui.setupTitle.textContent = "Вы в комнате учителя";
-          ui.setupLead.textContent = "Поле уже собрано. Дождитесь начала или переходите к расстановке, когда учитель откроет её.";
-          ui.roomPanel.hidden = true;
-          ui.setupControls.hidden = true;
-          ui.studentField.hidden = true;
-          ui.waitLine.textContent = "Слова получены. Ждём, когда учитель начнёт расстановку.";
-          showScreen("setup");
-          renderPreview();
+          if (state.screen === "place") {
+            renderPlace();
+          } else if (state.screen === "battle") {
+            renderBattle();
+          } else {
+            ui.setupTitle.textContent = "Вы в комнате учителя";
+            ui.setupLead.textContent = "Поле уже собрано. Дождитесь начала или переходите к расстановке, когда учитель откроет её.";
+            ui.roomPanel.hidden = true;
+            ui.setupControls.hidden = true;
+            ui.studentField.hidden = true;
+            ui.waitLine.textContent = "Слова получены. Ждём, когда учитель начнёт расстановку.";
+            showScreen("setup");
+            renderPreview();
+          }
         }
         break;
       case "startPlace":
         state.config = msg.config || state.config;
         if (state.config) state.wordsMode = state.config.custom ? "custom" : "random";
-        startPlacement();
+        if (state.screen === "place" || state.screen === "battle") {
+          if (state.screen === "place") renderPlace();
+          else renderBattle();
+        } else {
+          startPlacement();
+        }
         break;
       case "ready":
         state.theyAreReady = true;
@@ -2004,6 +2032,9 @@
     $("btnSaveGame").addEventListener("click", () => saveGameNow(false));
     $("btnSavePlaceFile").addEventListener("click", () => saveGameNow(true));
     $("btnSaveGameFile").addEventListener("click", () => saveGameNow(true));
+    ui.studentName.addEventListener("input", () => {
+      state.studentName = cleanWord(ui.studentName.value);
+    });
     ui.studentName.addEventListener("change", () => {
       state.studentName = cleanWord(ui.studentName.value);
       ui.studentName.value = state.studentName;

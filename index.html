@@ -9,21 +9,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <div class="sea-bg" aria-hidden="true"></div>
 
   <div class="app-shell">
-    <aside class="sidebar" aria-hidden="true">
-      <div class="side-brand">
-        <span class="brand-mark">⛵</span>
-        <strong>Морской бой</strong>
-        <span>English Battle</span>
-      </div>
-      <p class="side-note">Составьте предложение вслух — и стреляйте!</p>
-    </aside>
-
     <div class="app-main">
   <header class="topbar">
     <div class="brand">
@@ -130,10 +121,12 @@
 
       <p class="wait-line" id="waitLine" data-testid="wait-line">Ждём ученика…</p>
 
-      <div class="field student-field" id="studentField">
-        <label for="studentName">Имя ученика</label>
-        <input id="studentName" data-testid="student-name" maxlength="32" placeholder="Например, Маша" autocomplete="off" />
-        <span class="hint">Сохранение запишется отдельно для этого имени.</span>
+      <div id="setupStudentSlot">
+        <div class="field student-field" id="studentField">
+          <label for="studentName">Имя ученика</label>
+          <input id="studentName" data-testid="student-name" maxlength="32" placeholder="Например, Маша" autocomplete="off" />
+          <span class="hint">Сохранение запишется отдельно для этого имени.</span>
+        </div>
       </div>
 
       <div class="setup-controls" id="setupControls">
@@ -189,10 +182,11 @@
           <button type="button" class="btn btn-secondary" id="btnRandom" data-testid="random-place">Расставить случайно</button>
           <button type="button" class="btn btn-ghost" id="btnClear" data-testid="clear-ships">Очистить</button>
           <button type="button" class="btn btn-primary" id="btnReady" data-testid="ready" disabled>Готов!</button>
-          <button type="button" class="btn btn-secondary" id="btnSavePlace" data-testid="save-place">Сохранить</button>
+          <button type="button" class="btn btn-secondary" id="btnSavePlace" data-testid="save-place">Сохранить игру</button>
           <button type="button" class="btn btn-ghost" id="btnSavePlaceFile" data-testid="save-place-file">Скачать файл</button>
         </div>
       </div>
+      <div class="paper student-save-bar" id="placeStudentSlot"></div>
 
       <div class="paper place-board-card">
         <div class="fleet-list" id="fleetList" data-testid="fleet-list"></div>
@@ -223,6 +217,7 @@
         <div class="turn-pill" id="turnPill" data-testid="turn-pill">Ваш ход</div>
         <div class="last-shot" id="lastShot" data-testid="last-shot">Ходов пока нет</div>
         <div class="save-actions">
+          <div id="battleStudentSlot"></div>
           <button type="button" class="btn btn-secondary" id="btnSaveGame" data-testid="save-game">Сохранить игру</button>
           <button type="button" class="btn btn-ghost" id="btnSaveGameFile" data-testid="save-game-file">Скачать файл</button>
         </div>
@@ -284,6 +279,6 @@
     }
   </script>
   <script src="vocab.js?v=4"></script>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
