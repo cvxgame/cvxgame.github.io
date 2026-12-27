@@ -1,0 +1,1346 @@
+(function () {
+  "use strict";
+
+  const COLS = 8;
+  const ROWS = 9;
+  const FORMS = ["+", "+", "+", "−", "−", "−", "?", "?", "?"];
+  const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const PEER_PREFIX = "gbs1-";
+  const FLEET_SPEC = [
+    { id: "s3", size: 3, name: "Крейсер (3)" },
+    { id: "s2a", size: 2, name: "Эсминец (2)" },
+    { id: "s2b", size: 2, name: "Эсминец (2)" },
+    { id: "s2c", size: 2, name: "Эсминец (2)" },
+    { id: "s1a", size: 1, name: "Катер (1)" },
+    { id: "s1b", size: 1, name: "Катер (1)" },
+    { id: "s1c", size: 1, name: "Катер (1)" },
+    { id: "s1d", size: 1, name: "Катер (1)" }
+  ];
+
+  const $ = (id) => document.getElementById(id);
+
+  const ui = {
+    lobby: $("screenLobby"),
+    setup: $("screenSetup"),
+    place: $("screenPlace"),
+    battle: $("screenBattle"),
+    lobbyError: $("lobbyError"),
+    joinForm: $("joinForm"),
+    roomInput: $("roomInput"),
+    connStatus: $("connStatus"),
+    statusDot: $("statusDot"),
+    statusText: $("statusText"),
+    roomPanel: $("roomPanel"),
+    roomCode: $("roomCode"),
+    inviteLink: $("inviteLink"),
+    waitLine: $("waitLine"),
+    setupTitle: $("setupTitle"),
+    setupLead: $("setupLead"),
+    setupControls: $("setupControls"),
+    subjectField: $("subjectField"),
+    subjectPair: $("subjectPair"),
+    customSubjects: $("customSubjects"),
+    customLeft: $("customLeft"),
+    customRight: $("customRight"),
+    previewBoard: $("previewBoard"),
+    fleetList: $("fleetList"),
+    orientLabel: $("orientLabel"),
+    placeBoard: $("placeBoard"),
+    placeWait: $("placeWait"),
+    btnReady: $("btnReady"),
+    promptBanner: $("promptBanner"),
+    promptKicker: $("promptKicker"),
+    promptMain: $("promptMain"),
+    promptBits: $("promptBits"),
+    btnFire: $("btnFire"),
+    instantFire: $("instantFire"),
+    turnPill: $("turnPill"),
+    lastShot: $("lastShot"),
+    enemyBoard: $("enemyBoard"),
+    myBoard: $("myBoard"),
+    moveLog: $("moveLog"),
+    winOverlay: $("winOverlay"),
+    winTitle: $("winTitle"),
+    winText: $("winText"),
+    netOverlay: $("netOverlay"),
+    netTitle: $("netTitle"),
+    netText: $("netText"),
+    toast: $("toast"),
+    boardTabs: $("boardTabs")
+  };
+
+  const state = {
+    screen: "lobby",
+    mode: "tenses",
+    role: null, // host | guest | bot
+    roomCode: "",
+    config: null,
+    peer: null,
+    conn: null,
+    peerReady: false,
+    connected: false,
+    myGrid: emptyGrid(),
+    myShips: [],
+    enemyShots: emptyGrid(), // shots I fired: '', 'miss', 'hit', 'sunk'
+    incoming: emptyGrid(), // shots opponent fired at me
+    selectedShipId: FLEET_SPEC[0].id,
+    horizontal: true,
+    previewCells: [],
+    previewOk: false,
+    iAmReady: false,
+    theyAreReady: false,
+    myTurn: false,
+    selectedShot: null,
+    hoverShot: null,
+    gameOver: false,
+    winner: null,
+    log: [],
+    lastPrompt: null,
+    botTimer: null,
+    retryCount: 0,
+    intentionalClose: false,
+    pendingJoin: ""
+  };
+
+  function emptyGrid() {
+    return Array.from({ length: ROWS }, () => Array(COLS).fill(""));
+  }
+
+  function cloneGrid(g) {
+    return g.map((row) => row.slice());
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function pick(arr, n) {
+    return shuffle(arr).slice(0, n);
+  }
+
+  function toast(msg) {
+    ui.toast.textContent = msg;
+    ui.toast.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { ui.toast.hidden = true; }, 2200);
+  }
+
+  function showError(msg) {
+    ui.lobbyError.hidden = !msg;
+    ui.lobbyError.textContent = msg || "";
+  }
+
+  function setStatus(kind, text) {
+    ui.connStatus.hidden = false;
+    ui.statusDot.className = "status-dot" + (kind === "ok" ? " ok" : kind === "bad" ? " bad" : "");
+    ui.statusText.textContent = text;
+  }
+
+  function showScreen(name) {
+    state.screen = name;
+    ui.lobby.hidden = name !== "lobby";
+    ui.setup.hidden = name !== "setup";
+    ui.place.hidden = name !== "place";
+    ui.battle.hidden = name !== "battle";
+  }
+
+  function selectedMode() {
+    const el = document.querySelector('input[name="mode"]:checked');
+    return el ? el.value : "tenses";
+  }
+
+  function formClass(row) {
+    if (row < 3) return "plus";
+    if (row < 6) return "minus";
+    return "quest";
+  }
+
+  function formSymbol(row) {
+    return FORMS[row];
+  }
+
+  function makeRoomCode() {
+    let s = "";
+    for (let i = 0; i < 5; i++) {
+      s += ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)];
+    }
+    return s;
+  }
+
+  function normalizeCode(raw) {
+    return String(raw || "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .replace(/[01OI]/g, "")
+      .slice(0, 5);
+  }
+
+  function inviteUrl(code) {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    url.searchParams.set("room", code);
+    return url.origin + url.pathname + "?room=" + code;
+  }
+
+  function fillSubjectSelect() {
+    ui.subjectPair.innerHTML = "";
+    VOCAB.subjectPairs.forEach((p, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = p.left + "  /  " + p.right;
+      ui.subjectPair.appendChild(opt);
+    });
+    const custom = document.createElement("option");
+    custom.value = "custom";
+    custom.textContent = "Свои подлежащие…";
+    ui.subjectPair.appendChild(custom);
+  }
+
+  function currentSubjects() {
+    if (ui.subjectPair.value === "custom") {
+      const left = (ui.customLeft.value || "Mary").trim() || "Mary";
+      const right = (ui.customRight.value || "her friends").trim() || "her friends";
+      return { left, right, leftNumber: "sg", rightNumber: "pl" };
+    }
+    const idx = Number(ui.subjectPair.value) || 0;
+    return Object.assign({}, VOCAB.subjectPairs[idx] || VOCAB.subjectPairs[0]);
+  }
+
+  function pickSectorMarkers() {
+    // В каждом секторе из 3 строк — минимум один маркер Simple и один Continuous.
+    const simple = shuffle(VOCAB.simpleMarkers);
+    const cont = shuffle(VOCAB.continuousMarkers);
+    let si = 0;
+    let ci = 0;
+    const rows = [];
+    for (let s = 0; s < 3; s++) {
+      const thirdSimple = Math.random() < 0.5;
+      const sector = [
+        { text: simple[si++], tense: "simple" },
+        { text: cont[ci++], tense: "continuous" },
+        thirdSimple
+          ? { text: simple[si++], tense: "simple" }
+          : { text: cont[ci++], tense: "continuous" }
+      ];
+      rows.push.apply(rows, shuffle(sector));
+    }
+    return rows;
+  }
+
+  function generateConfig(mode) {
+    if (mode === "quantifiers") {
+      const nouns = pick(VOCAB.nouns, 9);
+      return {
+        mode: "quantifiers",
+        title: "(a) little, (a) few, some, many, much",
+        leftLabel: "there is / there are",
+        rightLabel: "he has got",
+        columns: VOCAB.quantifiersLeft.concat(VOCAB.quantifiersRight).map((q) => ({ text: q })),
+        rows: nouns.map((n) => ({ text: n.text, nounType: n.type })),
+        subjects: { left: "there is / there are", right: "he has got", leftNumber: "na", rightNumber: "na" }
+      };
+    }
+    const subjects = currentSubjects();
+    const verbs = pick(VOCAB.verbs, 8);
+    return {
+      mode: "tenses",
+      title: "Pr. S, Pr. Cont.",
+      leftLabel: subjects.left,
+      rightLabel: subjects.right,
+      columns: verbs.map((v) => ({ text: v })),
+      rows: pickSectorMarkers(),
+      subjects
+    };
+  }
+
+  function cellPrompt(config, r, c) {
+    const form = formSymbol(r);
+    const formName = form === "+" ? "утверждение" : form === "−" ? "отрицание" : "вопрос";
+    const left = c < 4;
+    if (config.mode === "quantifiers") {
+      return {
+        form,
+        formName,
+        structure: left ? config.leftLabel : config.rightLabel,
+        quantifier: config.columns[c].text,
+        noun: config.rows[r].text,
+        nounType: config.rows[r].nounType,
+        mode: "quantifiers"
+      };
+    }
+    return {
+      form,
+      formName,
+      subject: left ? config.subjects.left : config.subjects.right,
+      number: left ? config.subjects.leftNumber : config.subjects.rightNumber,
+      verb: config.columns[c].text,
+      marker: config.rows[r].text,
+      mode: "tenses"
+    };
+  }
+
+  function promptSentenceHint(p) {
+    if (!p) return "Выберите клетку на поле соперника";
+    if (p.mode === "quantifiers") {
+      return p.structure + "  ·  " + p.quantifier + "  ·  " + p.noun;
+    }
+    return p.subject + "  ·  " + p.verb + "  ·  " + p.marker;
+  }
+
+  function promptLogText(p) {
+    if (!p) return "";
+    if (p.mode === "quantifiers") {
+      return p.form + " | " + p.structure + " | " + p.quantifier + " | " + p.noun;
+    }
+    return p.form + " | " + p.subject + " | " + p.verb + " | " + p.marker;
+  }
+
+  /* ---------- ships ---------- */
+
+  function shipCells(r, c, size, horizontal) {
+    const cells = [];
+    for (let i = 0; i < size; i++) {
+      cells.push({ r: horizontal ? r : r + i, c: horizontal ? c + i : c });
+    }
+    return cells;
+  }
+
+  function inBounds(r, c) {
+    return r >= 0 && r < ROWS && c >= 0 && c < COLS;
+  }
+
+  function canPlace(grid, cells, ignoreId) {
+    for (const cell of cells) {
+      if (!inBounds(cell.r, cell.c)) return false;
+    }
+    const occupied = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const id = grid[r][c];
+        if (id && id !== ignoreId) occupied.push({ r, c });
+      }
+    }
+    for (const cell of cells) {
+      for (const o of occupied) {
+        if (Math.abs(cell.r - o.r) <= 1 && Math.abs(cell.c - o.c) <= 1) return false;
+      }
+    }
+    return true;
+  }
+
+  function rebuildGridFromShips(ships) {
+    const grid = emptyGrid();
+    ships.forEach((ship) => {
+      ship.cells.forEach((cell) => {
+        grid[cell.r][cell.c] = ship.id;
+      });
+    });
+    return grid;
+  }
+
+  function remainingFleet() {
+    const placed = new Set(state.myShips.map((s) => s.id));
+    return FLEET_SPEC.filter((s) => !placed.has(s.id));
+  }
+
+  function allShipsPlaced() {
+    return state.myShips.length === FLEET_SPEC.length;
+  }
+
+  function placeShip(id, r, c, horizontal) {
+    const spec = FLEET_SPEC.find((s) => s.id === id);
+    if (!spec) return false;
+    const cells = shipCells(r, c, spec.size, horizontal);
+    const others = state.myShips.filter((s) => s.id !== id);
+    const grid = rebuildGridFromShips(others);
+    if (!canPlace(grid, cells, id)) return false;
+    state.myShips = others.concat([{ id, size: spec.size, cells, hits: 0 }]);
+    state.myGrid = rebuildGridFromShips(state.myShips);
+    return true;
+  }
+
+  function removeShipAt(r, c) {
+    const id = state.myGrid[r][c];
+    if (!id) return false;
+    state.myShips = state.myShips.filter((s) => s.id !== id);
+    state.myGrid = rebuildGridFromShips(state.myShips);
+    state.selectedShipId = id;
+    return true;
+  }
+
+  function randomPlace() {
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const ships = [];
+      let ok = true;
+      const order = FLEET_SPEC.slice().sort((a, b) => b.size - a.size);
+      for (const spec of order) {
+        let placed = false;
+        for (let t = 0; t < 120; t++) {
+          const horizontal = Math.random() < 0.5;
+          const r = Math.floor(Math.random() * ROWS);
+          const c = Math.floor(Math.random() * COLS);
+          const cells = shipCells(r, c, spec.size, horizontal);
+          const grid = rebuildGridFromShips(ships);
+          if (canPlace(grid, cells)) {
+            ships.push({ id: spec.id, size: spec.size, cells, hits: 0 });
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) { ok = false; break; }
+      }
+      if (ok) {
+        state.myShips = ships;
+        state.myGrid = rebuildGridFromShips(ships);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function applyShotToFleet(ships, grid, r, c) {
+    const id = grid[r][c];
+    if (!id) return { result: "miss", sunk: null, gameOver: false };
+    const ship = ships.find((s) => s.id === id);
+    ship.hits += 1;
+    if (ship.hits >= ship.size) {
+      const allSunk = ships.every((s) => s.hits >= s.size);
+      return { result: "sunk", sunk: ship.cells.slice(), gameOver: allSunk };
+    }
+    return { result: "hit", sunk: null, gameOver: false };
+  }
+
+  /* ---------- render boards ---------- */
+
+  function renderBoard(host, opts) {
+    const config = state.config;
+    if (!config) {
+      host.innerHTML = "";
+      return;
+    }
+    const board = document.createElement("div");
+    board.className = "gboard" + (opts.interactive ? " interactive" : "");
+    board.setAttribute("data-board-kind", opts.kind || "");
+
+    const corner1 = document.createElement("div");
+    corner1.className = "corner";
+    corner1.style.gridColumn = "span 2";
+    corner1.style.background = "#eaf3f8";
+    board.appendChild(corner1);
+
+    const left = document.createElement("div");
+    left.className = "subj left";
+    left.textContent = config.leftLabel;
+    board.appendChild(left);
+
+    const right = document.createElement("div");
+    right.className = "subj right";
+    right.textContent = config.rightLabel;
+    board.appendChild(right);
+
+    const corner2 = document.createElement("div");
+    corner2.className = "corner";
+    corner2.style.gridColumn = "span 2";
+    corner2.style.background = "#f7fbfe";
+    board.appendChild(corner2);
+
+    config.columns.forEach((col, c) => {
+      const h = document.createElement("div");
+      h.className = "colh" + (c === 4 ? " split-v" : "");
+      const span = document.createElement("span");
+      span.textContent = col.text;
+      h.appendChild(span);
+      board.appendChild(h);
+    });
+
+    for (let r = 0; r < ROWS; r++) {
+      const form = document.createElement("div");
+      form.className = "form " + formClass(r) + (r === 3 || r === 6 ? " split-h" : "");
+      form.textContent = r % 3 === 1 ? formSymbol(r) : "";
+      if (r % 3 === 1) form.setAttribute("data-form", formSymbol(r));
+      board.appendChild(form);
+
+      const rh = document.createElement("div");
+      rh.className = "rowh" + (r === 3 || r === 6 ? " split-h" : "");
+      rh.textContent = config.rows[r].text;
+      rh.setAttribute("data-row-label", String(r));
+      board.appendChild(rh);
+
+      for (let c = 0; c < COLS; c++) {
+        const cell = document.createElement("div");
+        cell.className = "cell " + formClass(r);
+        if (c === 4) cell.classList.add("split-v");
+        if (r === 3 || r === 6) cell.classList.add("split-h");
+        cell.dataset.r = String(r);
+        cell.dataset.c = String(c);
+        cell.setAttribute("data-testid", (opts.kind || "cell") + "-" + r + "-" + c);
+
+        const mark = opts.marks ? opts.marks[r][c] : "";
+        if (opts.showShips && state.myGrid[r][c]) cell.classList.add("ship");
+        if (mark === "miss") cell.classList.add("miss");
+        if (mark === "hit") cell.classList.add("hit");
+        if (mark === "sunk") cell.classList.add("sunk");
+        if (opts.showShips && mark === "hit") cell.classList.add("hit");
+        if (opts.showShips && mark === "sunk") cell.classList.add("sunk");
+
+        if (opts.kind === "place") {
+          const prev = state.previewCells.some((p) => p.r === r && p.c === c);
+          if (prev) cell.classList.add(state.previewOk ? "preview" : "preview-bad");
+          cell.classList.add("hoverable");
+        }
+        if (opts.kind === "enemy") {
+          if (!mark && !state.gameOver) cell.classList.add("hoverable");
+          if (state.selectedShot && state.selectedShot.r === r && state.selectedShot.c === c) {
+            cell.classList.add("selected");
+          }
+        }
+        board.appendChild(cell);
+      }
+    }
+    host.innerHTML = "";
+    host.appendChild(board);
+  }
+
+  function renderFleetList() {
+    ui.fleetList.innerHTML = "";
+    FLEET_SPEC.forEach((spec) => {
+      const placed = state.myShips.some((s) => s.id === spec.id);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fleet-item" + (state.selectedShipId === spec.id ? " selected" : "") + (placed ? " placed" : "");
+      btn.textContent = spec.name;
+      btn.dataset.shipId = spec.id;
+      btn.addEventListener("click", () => {
+        state.selectedShipId = spec.id;
+        renderFleetList();
+      });
+      ui.fleetList.appendChild(btn);
+    });
+    ui.orientLabel.textContent = state.horizontal ? "горизонтально" : "вертикально";
+    ui.btnReady.disabled = !allShipsPlaced() || state.iAmReady;
+  }
+
+  function renderPlace() {
+    renderFleetList();
+    renderBoard(ui.placeBoard, { kind: "place", showShips: true, interactive: true });
+    ui.placeWait.hidden = !state.iAmReady;
+  }
+
+  function renderPreview() {
+    renderBoard(ui.previewBoard, { kind: "preview", showShips: false });
+  }
+
+  function renderBattle() {
+    renderBoard(ui.enemyBoard, {
+      kind: "enemy",
+      marks: state.enemyShots,
+      interactive: state.myTurn && !state.gameOver
+    });
+    renderBoard(ui.myBoard, {
+      kind: "mine",
+      marks: state.incoming,
+      showShips: true
+    });
+    ui.turnPill.textContent = state.gameOver ? "Игра окончена" : state.myTurn ? "Ваш ход" : "Ход соперника";
+    ui.turnPill.classList.toggle("wait", !state.myTurn && !state.gameOver);
+    updatePrompt();
+    renderLog();
+  }
+
+  function updatePrompt() {
+    const target = state.selectedShot || state.hoverShot || state.lastPrompt;
+    if (!target || !state.config) {
+      ui.promptKicker.textContent = "Выберите клетку на поле соперника";
+      ui.promptMain.textContent = "Составьте предложение вслух по выбранной клетке";
+      ui.promptBits.innerHTML = "";
+      ui.btnFire.disabled = true;
+      return;
+    }
+    const p = target.prompt || cellPrompt(state.config, target.r, target.c);
+    ui.promptKicker.textContent = state.selectedShot
+      ? "Скажите предложение вслух, затем нажмите «Выстрелить!»"
+      : "Подсказка для устной речи";
+    ui.promptMain.textContent = promptSentenceHint(p);
+    const bits = [];
+    bits.push(chip("form", p.form + "  " + p.formName));
+    if (p.mode === "quantifiers") {
+      bits.push(chip("", p.structure));
+      bits.push(chip("", p.quantifier));
+      bits.push(chip("", p.noun));
+    } else {
+      bits.push(chip("", p.subject));
+      bits.push(chip("", p.verb));
+      bits.push(chip("", p.marker));
+    }
+    ui.promptBits.innerHTML = "";
+    bits.forEach((b) => ui.promptBits.appendChild(b));
+    ui.btnFire.disabled = !(state.selectedShot && state.myTurn && !state.gameOver);
+  }
+
+  function chip(cls, text) {
+    const el = document.createElement("span");
+    el.className = "chip" + (cls ? " " + cls : "");
+    el.textContent = text;
+    return el;
+  }
+
+  function renderLog() {
+    ui.moveLog.innerHTML = "";
+    state.log.slice().reverse().forEach((item) => {
+      const li = document.createElement("li");
+      li.textContent = item;
+      ui.moveLog.appendChild(li);
+    });
+  }
+
+  function resultWord(result) {
+    if (result === "miss") return "Мимо";
+    if (result === "hit") return "Попадание!";
+    if (result === "sunk") return "Корабль потоплен!";
+    return result;
+  }
+
+  /* ---------- game flow ---------- */
+
+  function resetBattleState() {
+    state.myGrid = emptyGrid();
+    state.myShips = [];
+    state.enemyShots = emptyGrid();
+    state.incoming = emptyGrid();
+    state.selectedShipId = FLEET_SPEC[0].id;
+    state.horizontal = true;
+    state.previewCells = [];
+    state.iAmReady = false;
+    state.theyAreReady = false;
+    state.myTurn = false;
+    state.selectedShot = null;
+    state.hoverShot = null;
+    state.gameOver = false;
+    state.winner = null;
+    state.log = [];
+    state.lastPrompt = null;
+    ui.winOverlay.hidden = true;
+    ui.btnReady.disabled = true;
+    ui.placeWait.hidden = true;
+  }
+
+  function startPlacement() {
+    resetBattleState();
+    showScreen("place");
+    renderPlace();
+  }
+
+  function maybeStartBattle() {
+    if (state.iAmReady && (state.role === "bot" || state.theyAreReady)) {
+      if (state.role === "guest") {
+        // ход назначает учитель
+      } else if (state.role === "bot") {
+        state.myTurn = true;
+      } else {
+        state.myTurn = Math.random() < 0.5;
+        send({ type: "battleStart", hostTurn: state.myTurn });
+      }
+      showScreen("battle");
+      renderBattle();
+    }
+  }
+
+  function markSunk(grid, cells) {
+    cells.forEach((cell) => {
+      grid[cell.r][cell.c] = "sunk";
+    });
+  }
+
+  function finishGame(iWon) {
+    state.gameOver = true;
+    state.winner = iWon ? "me" : "them";
+    ui.winTitle.textContent = iWon ? "Победа!" : "Поражение";
+    ui.winText.textContent = iWon
+      ? "Все корабли соперника потоплены. Отличная устная практика!"
+      : "Соперник потопил ваш флот. Можно сыграть ещё с новыми словами.";
+    ui.winOverlay.hidden = false;
+    if (state.role === "guest") {
+      $("btnPlayAgain").disabled = true;
+      $("btnPlayAgain").textContent = "Ждём учителя…";
+    } else {
+      $("btnPlayAgain").disabled = false;
+      $("btnPlayAgain").textContent = "Сыграть ещё (новые слова)";
+    }
+    renderBattle();
+  }
+
+  function recordShot(who, prompt, result) {
+    const line = who + ": " + promptLogText(prompt) + " → " + resultWord(result);
+    state.log.push(line);
+    ui.lastShot.textContent = line;
+  }
+
+  function fireSelected() {
+    if (!state.selectedShot || !state.myTurn || state.gameOver) return;
+    const { r, c } = state.selectedShot;
+    if (state.enemyShots[r][c]) return;
+    const prompt = cellPrompt(state.config, r, c);
+    state.lastPrompt = { r, c, prompt };
+    state.selectedShot = null;
+
+    if (state.role === "bot") {
+      const outcome = applyShotToFleet(state._botShips, state._botGrid, r, c);
+      resolveMyShot(r, c, outcome, prompt);
+      return;
+    }
+    send({ type: "shot", r, c, prompt });
+    state.myTurn = false;
+    renderBattle();
+  }
+
+  function resolveMyShot(r, c, outcome, prompt) {
+    if (outcome.result === "sunk" && outcome.sunk) {
+      markSunk(state.enemyShots, outcome.sunk);
+    } else {
+      state.enemyShots[r][c] = outcome.result;
+    }
+    recordShot("Вы", prompt, outcome.result);
+    if (outcome.gameOver) {
+      finishGame(true);
+      if (state.role !== "bot") send({ type: "gameOver", winner: "shooter" });
+      return;
+    }
+    state.myTurn = outcome.result !== "miss";
+    renderBattle();
+    if (state.role === "bot" && !state.myTurn && !state.gameOver) scheduleBot();
+  }
+
+  function handleIncomingShot(r, c, prompt) {
+    const outcome = applyShotToFleet(state.myShips, state.myGrid, r, c);
+    if (outcome.result === "sunk" && outcome.sunk) {
+      markSunk(state.incoming, outcome.sunk);
+    } else {
+      state.incoming[r][c] = outcome.result;
+    }
+    recordShot("Соперник", prompt || cellPrompt(state.config, r, c), outcome.result);
+    if (state.role !== "bot") {
+      send({
+        type: "result",
+        r, c,
+        result: outcome.result,
+        sunk: outcome.sunk,
+        gameOver: outcome.gameOver,
+        prompt: prompt || cellPrompt(state.config, r, c)
+      });
+    }
+    if (outcome.gameOver) {
+      finishGame(false);
+      return outcome;
+    }
+    state.myTurn = outcome.result === "miss";
+    if (state.screen === "battle") renderBattle();
+    return outcome;
+  }
+
+  /* ---------- bot ---------- */
+
+  function scheduleBot() {
+    clearTimeout(state.botTimer);
+    state.botTimer = setTimeout(botTurn, 700);
+  }
+
+  function botChooseCell() {
+    const shots = state.incoming;
+    const hits = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (shots[r][c] === "hit") hits.push({ r, c });
+      }
+    }
+    const candidates = [];
+    hits.forEach((h) => {
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dr, dc]) => {
+        const r = h.r + dr;
+        const c = h.c + dc;
+        if (inBounds(r, c) && !shots[r][c]) candidates.push({ r, c });
+      });
+    });
+    if (candidates.length) return candidates[Math.floor(Math.random() * candidates.length)];
+    const free = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (!shots[r][c]) free.push({ r, c });
+      }
+    }
+    return free[Math.floor(Math.random() * free.length)];
+  }
+
+  function botTurn() {
+    if (state.gameOver || state.role !== "bot" || state.myTurn) return;
+    const cell = botChooseCell();
+    if (!cell) return;
+    const prompt = cellPrompt(state.config, cell.r, cell.c);
+    state.lastPrompt = { r: cell.r, c: cell.c, prompt };
+    const outcome = handleIncomingShot(cell.r, cell.c, prompt);
+    if (!state.gameOver && outcome.result !== "miss") scheduleBot();
+  }
+
+  function setupBotFleet() {
+    const savedShips = state.myShips;
+    const savedGrid = state.myGrid;
+    randomPlace();
+    state._botShips = state.myShips.map((s) => ({
+      id: s.id,
+      size: s.size,
+      cells: s.cells.map((c) => ({ r: c.r, c: c.c })),
+      hits: 0
+    }));
+    state._botGrid = cloneGrid(state.myGrid);
+    state.myShips = savedShips;
+    state.myGrid = savedGrid;
+  }
+
+  /* ---------- networking ---------- */
+
+  function peerAvailable() {
+    return typeof window.Peer === "function";
+  }
+
+  function destroyPeer() {
+    state.intentionalClose = true;
+    try { if (state.conn) state.conn.close(); } catch (e) {}
+    try { if (state.peer) state.peer.destroy(); } catch (e) {}
+    state.conn = null;
+    state.peer = null;
+    state.connected = false;
+    state.peerReady = false;
+    setTimeout(() => { state.intentionalClose = false; }, 50);
+  }
+
+  function send(msg) {
+    if (state.conn && state.conn.open) {
+      state.conn.send(msg);
+    }
+  }
+
+  function bindConn(conn) {
+    state.conn = conn;
+    conn.on("open", () => {
+      state.connected = true;
+      state.retryCount = 0;
+      ui.netOverlay.hidden = true;
+      setStatus("ok", "Соперник на связи");
+      if (state.role === "host") {
+        ui.waitLine.textContent = "Ученик подключился. Можно начинать.";
+        send({ type: "config", config: state.config, roleHint: "guest" });
+      }
+      if (state.role === "guest") {
+        send({ type: "hello" });
+      }
+    });
+    conn.on("data", onData);
+    conn.on("close", onConnLost);
+    conn.on("error", () => onConnLost());
+  }
+
+  function onConnLost() {
+    if (state.intentionalClose) return;
+    state.connected = false;
+    setStatus("bad", "Связь потеряна");
+    if (state.screen === "lobby") return;
+    ui.netTitle.textContent = "Связь потеряна";
+    ui.netText.textContent = "Проверьте интернет и нажмите «Повторить». Код комнаты тот же.";
+    ui.netOverlay.hidden = false;
+    if (state.retryCount < 4) {
+      state.retryCount += 1;
+      setTimeout(() => retryConnection(), 800 * state.retryCount);
+    }
+  }
+
+  function retryConnection() {
+    if (state.role === "host") {
+      if (!state.peer || state.peer.destroyed) createHostPeer(state.roomCode, true);
+      else setStatus("", "Ждём повторного подключения ученика…");
+    } else if (state.role === "guest") {
+      joinRoom(state.roomCode, true);
+    }
+  }
+
+  function onData(msg) {
+    if (!msg || !msg.type) return;
+    switch (msg.type) {
+      case "hello":
+        if (state.role === "host") {
+          send({ type: "config", config: state.config });
+          if (state.screen === "place" || state.screen === "battle") {
+            send({ type: "phase", screen: state.screen, iAmReady: state.iAmReady });
+          }
+        }
+        break;
+      case "config":
+        state.config = msg.config;
+        state.mode = msg.config.mode;
+        if (state.role === "guest") {
+          ui.setupTitle.textContent = "Вы в комнате учителя";
+          ui.setupLead.textContent = "Поле уже собрано. Дождитесь начала или переходите к расстановке, когда учитель откроет её.";
+          ui.roomPanel.hidden = true;
+          ui.setupControls.hidden = true;
+          ui.waitLine.textContent = "Слова получены. Ждём, когда учитель начнёт расстановку.";
+          showScreen("setup");
+          renderPreview();
+        }
+        break;
+      case "startPlace":
+        state.config = msg.config || state.config;
+        startPlacement();
+        break;
+      case "ready":
+        state.theyAreReady = true;
+        if (state.iAmReady) maybeStartBattle();
+        else toast("Соперник уже расставил корабли");
+        break;
+      case "battleStart":
+        state.theyAreReady = true;
+        state.iAmReady = true;
+        state.myTurn = !msg.hostTurn;
+        showScreen("battle");
+        renderBattle();
+        break;
+      case "shot":
+        handleIncomingShot(msg.r, msg.c, msg.prompt);
+        break;
+      case "result":
+        resolveMyShot(msg.r, msg.c, {
+          result: msg.result,
+          sunk: msg.sunk,
+          gameOver: msg.gameOver
+        }, msg.prompt);
+        break;
+      case "gameOver":
+        if (!state.gameOver) finishGame(false);
+        break;
+      case "newGame":
+        state.config = msg.config;
+        state.mode = msg.config.mode;
+        if (state.role === "guest") {
+          startPlacement();
+          toast("Новая игра: новые слова");
+        }
+        break;
+      case "phase":
+        break;
+      default:
+        break;
+    }
+  }
+
+  function createHostPeer(code, isRetry) {
+    if (!peerAvailable()) {
+      showError("Не удалось загрузить модуль связи. Проверьте интернет и обновите страницу.");
+      return;
+    }
+    if (!isRetry) destroyPeer();
+    state.role = "host";
+    state.roomCode = code;
+    setStatus("", "Создаём комнату…");
+    const peer = new Peer(PEER_PREFIX + code, { debug: 0 });
+    state.peer = peer;
+    peer.on("open", () => {
+      state.peerReady = true;
+      setStatus("ok", "Комната открыта, ждём ученика");
+      ui.roomCode.textContent = code;
+      ui.inviteLink.value = inviteUrl(code);
+      ui.waitLine.textContent = "Ждём ученика…";
+    });
+    peer.on("connection", (conn) => {
+      if (state.conn && state.conn.open) {
+        try { conn.close(); } catch (e) {}
+        return;
+      }
+      bindConn(conn);
+    });
+    peer.on("disconnected", () => {
+      setStatus("", "Переподключаемся к серверу связи…");
+      try { peer.reconnect(); } catch (e) {}
+    });
+    peer.on("error", (err) => {
+      const type = err && err.type;
+      if (type === "unavailable-id") {
+        createRoom();
+        return;
+      }
+      if (type === "peer-unavailable") {
+        setStatus("bad", "Ученик пока не в сети");
+        return;
+      }
+      setStatus("bad", "Ошибка связи");
+      showError(friendlyPeerError(err));
+      ui.netTitle.textContent = "Не удалось создать комнату";
+      ui.netText.textContent = friendlyPeerError(err);
+      if (state.screen !== "lobby") ui.netOverlay.hidden = false;
+    });
+  }
+
+  function friendlyPeerError(err) {
+    const type = err && err.type;
+    if (type === "browser-incompatible") return "Этот браузер не поддерживает онлайн-игру. Откройте Chrome, Edge или Safari.";
+    if (type === "network" || type === "server-error" || type === "socket-error" || type === "socket-closed") {
+      return "Нет связи с сервером игры. Проверьте интернет и попробуйте ещё раз.";
+    }
+    if (type === "peer-unavailable") return "Комната не найдена. Проверьте код или попросите учителя создать комнату заново.";
+    if (type === "unavailable-id") return "Этот код уже занят. Создайте комнату ещё раз.";
+    return "Не получилось установить соединение. Попробуйте ещё раз.";
+  }
+
+  function createRoom() {
+    showError("");
+    state.mode = selectedMode();
+    state.config = generateConfig(state.mode);
+    const code = makeRoomCode();
+    state.roomCode = code;
+    ui.roomPanel.hidden = false;
+    ui.setupControls.hidden = false;
+    ui.subjectField.hidden = state.mode !== "tenses";
+    ui.setupTitle.textContent = "Комната создана";
+    ui.setupLead.textContent = "Отправьте ученику код или ссылку.";
+    showScreen("setup");
+    renderPreview();
+    createHostPeer(code, false);
+  }
+
+  function joinRoom(code, isRetry) {
+    const clean = normalizeCode(code);
+    if (clean.length !== 5) {
+      showError("Введите 5-значный код комнаты, например A7K3P.");
+      return;
+    }
+    if (!peerAvailable()) {
+      showError("Не удалось загрузить модуль связи. Проверьте интернет и обновите страницу.");
+      return;
+    }
+    showError("");
+    if (!isRetry) destroyPeer();
+    state.role = "guest";
+    state.roomCode = clean;
+    setStatus("", "Подключаемся к комнате " + clean + "…");
+    const peer = new Peer({ debug: 0 });
+    state.peer = peer;
+    peer.on("open", () => {
+      state.peerReady = true;
+      const conn = peer.connect(PEER_PREFIX + clean, { reliable: true });
+      bindConn(conn);
+      setTimeout(() => {
+        if (!state.connected) {
+          setStatus("bad", "Комната не отвечает");
+          showError("Комната не найдена или учитель ещё не создал её. Проверьте код.");
+        }
+      }, 8000);
+    });
+    peer.on("error", (err) => {
+      setStatus("bad", "Ошибка подключения");
+      showError(friendlyPeerError(err));
+    });
+    peer.on("disconnected", () => {
+      try { peer.reconnect(); } catch (e) {}
+    });
+  }
+
+  function startBot() {
+    destroyPeer();
+    state.role = "bot";
+    state.mode = selectedMode();
+    state.config = generateConfig(state.mode);
+    ui.connStatus.hidden = true;
+    ui.roomPanel.hidden = true;
+    ui.setupControls.hidden = false;
+    ui.subjectField.hidden = state.mode !== "tenses";
+    ui.setupTitle.textContent = "Тренировка с ботом";
+    ui.setupLead.textContent = "Можно перемешать слова и начать расстановку.";
+    ui.waitLine.textContent = "Бот готов. Нажмите «К расстановке кораблей».";
+    showScreen("setup");
+    renderPreview();
+  }
+
+  function goPlaceFromSetup() {
+    if (state.role === "host") {
+      if (!state.connected) {
+        toast("Сначала дождитесь ученика");
+        return;
+      }
+      send({ type: "startPlace", config: state.config });
+    }
+    if (state.role === "bot") setupBotFleet();
+    startPlacement();
+  }
+
+  function newGame() {
+    if (state.role === "guest") return;
+    state.mode = state.config ? state.config.mode : selectedMode();
+    state.config = generateConfig(state.mode);
+    if (state.role === "bot") setupBotFleet();
+    if (state.role === "host") send({ type: "newGame", config: state.config });
+    startPlacement();
+    renderPreview();
+  }
+
+  function backToMenu() {
+    clearTimeout(state.botTimer);
+    destroyPeer();
+    state.role = null;
+    state.config = null;
+    ui.connStatus.hidden = true;
+    ui.winOverlay.hidden = true;
+    ui.netOverlay.hidden = true;
+    showScreen("lobby");
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("room")) {
+      url.searchParams.delete("room");
+      history.replaceState({}, "", url.pathname);
+    }
+  }
+
+  async function copyText(text, okMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMsg);
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast(okMsg);
+    }
+  }
+
+  /* ---------- events ---------- */
+
+  function onPlaceClick(ev) {
+    const cell = ev.target.closest(".cell");
+    if (!cell || state.iAmReady) return;
+    const r = Number(cell.dataset.r);
+    const c = Number(cell.dataset.c);
+    if (state.myGrid[r][c]) {
+      removeShipAt(r, c);
+      renderPlace();
+      return;
+    }
+    const spec = FLEET_SPEC.find((s) => s.id === state.selectedShipId) || remainingFleet()[0];
+    if (!spec) return;
+    if (placeShip(spec.id, r, c, state.horizontal)) {
+      const next = remainingFleet()[0];
+      if (next) state.selectedShipId = next.id;
+      renderPlace();
+    } else {
+      toast("Сюда нельзя: корабли не должны касаться даже углами");
+    }
+  }
+
+  function paintPlacePreview() {
+    const board = ui.placeBoard.querySelector(".gboard");
+    if (!board) {
+      renderPlace();
+      return;
+    }
+    board.querySelectorAll(".cell").forEach((cell) => {
+      cell.classList.remove("preview", "preview-bad");
+      const r = Number(cell.dataset.r);
+      const c = Number(cell.dataset.c);
+      if (state.previewCells.some((p) => p.r === r && p.c === c)) {
+        cell.classList.add(state.previewOk ? "preview" : "preview-bad");
+      }
+    });
+  }
+
+  function onPlaceHover(ev) {
+    const cell = ev.target.closest(".cell");
+    if (!cell || state.iAmReady) {
+      state.previewCells = [];
+      paintPlacePreview();
+      return;
+    }
+    const r = Number(cell.dataset.r);
+    const c = Number(cell.dataset.c);
+    const spec = FLEET_SPEC.find((s) => s.id === state.selectedShipId);
+    if (!spec || state.myShips.some((s) => s.id === spec.id)) {
+      state.previewCells = [];
+      paintPlacePreview();
+      return;
+    }
+    const cells = shipCells(r, c, spec.size, state.horizontal);
+    const others = state.myShips.filter((s) => s.id !== spec.id);
+    state.previewOk = canPlace(rebuildGridFromShips(others), cells, spec.id);
+    state.previewCells = cells;
+    paintPlacePreview();
+  }
+
+  function onEnemyClick(ev) {
+    const cell = ev.target.closest(".cell");
+    if (!cell || !state.myTurn || state.gameOver) return;
+    const r = Number(cell.dataset.r);
+    const c = Number(cell.dataset.c);
+    if (state.enemyShots[r][c]) return;
+    state.selectedShot = { r, c };
+    state.hoverShot = { r, c };
+    renderBattle();
+    if (ui.instantFire.checked) fireSelected();
+  }
+
+  function onEnemyHover(ev) {
+    const cell = ev.target.closest(".cell");
+    if (!cell) return;
+    const r = Number(cell.dataset.r);
+    const c = Number(cell.dataset.c);
+    state.hoverShot = { r, c };
+    if (!state.selectedShot) updatePrompt();
+  }
+
+  function bind() {
+    fillSubjectSelect();
+    ui.instantFire.checked = localStorage.getItem("gbs-instant") === "1";
+
+    $("btnCreate").addEventListener("click", createRoom);
+    $("btnShowJoin").addEventListener("click", () => {
+      ui.joinForm.hidden = false;
+      ui.roomInput.focus();
+    });
+    $("btnBot").addEventListener("click", startBot);
+    ui.joinForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      joinRoom(ui.roomInput.value);
+    });
+    ui.roomInput.addEventListener("input", () => {
+      ui.roomInput.value = normalizeCode(ui.roomInput.value);
+    });
+
+    $("btnCopyCode").addEventListener("click", () => copyText(state.roomCode, "Код скопирован"));
+    $("btnCopyLink").addEventListener("click", () => copyText(ui.inviteLink.value, "Ссылка скопирована"));
+    $("btnLeaveSetup").addEventListener("click", backToMenu);
+    $("btnShuffle").addEventListener("click", () => {
+      state.mode = state.config ? state.config.mode : selectedMode();
+      state.config = generateConfig(state.mode);
+      renderPreview();
+      if (state.role === "host" && state.connected) send({ type: "config", config: state.config });
+      toast("Новые слова на поле");
+    });
+    $("btnShuffleSubjects").addEventListener("click", () => {
+      const n = VOCAB.subjectPairs.length;
+      ui.subjectPair.value = String(Math.floor(Math.random() * n));
+      ui.customSubjects.hidden = true;
+      $("btnShuffle").click();
+    });
+    ui.subjectPair.addEventListener("change", () => {
+      ui.customSubjects.hidden = ui.subjectPair.value !== "custom";
+      if (state.config && state.config.mode === "tenses") {
+        state.config = generateConfig("tenses");
+        renderPreview();
+        if (state.role === "host" && state.connected) send({ type: "config", config: state.config });
+      }
+    });
+    ui.customLeft.addEventListener("change", () => ui.subjectPair.dispatchEvent(new Event("change")));
+    ui.customRight.addEventListener("change", () => ui.subjectPair.dispatchEvent(new Event("change")));
+    $("btnToPlace").addEventListener("click", goPlaceFromSetup);
+
+    $("btnRotate").addEventListener("click", () => {
+      state.horizontal = !state.horizontal;
+      renderFleetList();
+    });
+    $("btnRandom").addEventListener("click", () => {
+      if (state.iAmReady) return;
+      if (!randomPlace()) toast("Не удалось расставить, попробуйте ещё раз");
+      renderPlace();
+    });
+    $("btnClear").addEventListener("click", () => {
+      if (state.iAmReady) return;
+      state.myShips = [];
+      state.myGrid = emptyGrid();
+      state.selectedShipId = FLEET_SPEC[0].id;
+      renderPlace();
+    });
+    $("btnReady").addEventListener("click", () => {
+      if (!allShipsPlaced() || state.iAmReady) return;
+      state.iAmReady = true;
+      ui.btnReady.disabled = true;
+      ui.placeWait.hidden = false;
+      renderPlace();
+      if (state.role === "bot") {
+        state.theyAreReady = true;
+        maybeStartBattle();
+      } else {
+        send({ type: "ready" });
+        maybeStartBattle();
+      }
+    });
+
+    ui.placeBoard.addEventListener("click", onPlaceClick);
+    ui.placeBoard.addEventListener("mousemove", onPlaceHover);
+    ui.enemyBoard.addEventListener("click", onEnemyClick);
+    ui.enemyBoard.addEventListener("mouseover", onEnemyHover);
+    ui.btnFire.addEventListener("click", fireSelected);
+    ui.instantFire.addEventListener("change", () => {
+      localStorage.setItem("gbs-instant", ui.instantFire.checked ? "1" : "0");
+    });
+
+    ui.boardTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest(".tab");
+      if (!btn) return;
+      ui.boardTabs.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === btn));
+      $("panelEnemy").classList.toggle("show-mobile", btn.dataset.tab === "enemy");
+      $("panelMine").classList.toggle("show-mobile", btn.dataset.tab === "mine");
+    });
+
+    $("btnPlayAgain").addEventListener("click", newGame);
+    $("btnWinMenu").addEventListener("click", backToMenu);
+    $("btnRetry").addEventListener("click", () => {
+      state.retryCount = 0;
+      retryConnection();
+    });
+    $("btnNetMenu").addEventListener("click", backToMenu);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "r" || e.key === "R" || e.key === "к" || e.key === "К") {
+        if (state.screen === "place" && !state.iAmReady) {
+          state.horizontal = !state.horizontal;
+          renderFleetList();
+        }
+      }
+    });
+
+    window.addEventListener("error", (e) => {
+      if (e && e.message) console.warn(e.message);
+    });
+  }
+
+  function bootFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const room = normalizeCode(params.get("room") || "");
+    if (room.length === 5) {
+      ui.joinForm.hidden = false;
+      ui.roomInput.value = room;
+      joinRoom(room);
+    }
+  }
+
+  function init() {
+    if (!window.VOCAB) {
+      showError("Не загрузился файл со словами (vocab.js).");
+      return;
+    }
+    bind();
+    showScreen("lobby");
+    bootFromUrl();
+  }
+
+  window.GBS = {
+    getState: () => state,
+    generateConfig,
+    randomPlace,
+    FLEET_SPEC,
+    COLS,
+    ROWS
+  };
+
+  init();
+})();

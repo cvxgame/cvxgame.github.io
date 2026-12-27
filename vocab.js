@@ -1,0 +1,145 @@
+/* Банки слов для учителя.
+   Чтобы добавить свои слова, просто допишите их в списки ниже.
+   Игра сама перемешает и выберет нужное количество. */
+
+window.VOCAB = {
+  /* Present Simple — маркеры привычки и регулярности */
+  simpleMarkers: [
+    "often",
+    "usually",
+    "every day",
+    "on Sundays",
+    "sometimes",
+    "seldom",
+    "always",
+    "never",
+    "rarely",
+    "twice a week",
+    "on Mondays",
+    "in the evening",
+    "once a month",
+    "every morning",
+    "every weekend",
+    "on Fridays",
+    "once a week",
+    "every night",
+    "in the morning",
+    "at weekends",
+    "every summer",
+    "three times a day"
+  ],
+
+  /* Present Continuous — маркеры «прямо сейчас» */
+  continuousMarkers: [
+    "now",
+    "at the moment",
+    "Look!",
+    "Listen!",
+    "right now",
+    "today",
+    "this week",
+    "at present",
+    "at this moment",
+    "still",
+    "Be quiet!",
+    "Watch out!",
+    "this evening",
+    "currently"
+  ],
+
+  /* Глаголы и фразы, которые одинаково сочетаются с Mary и her friends */
+  verbs: [
+    "dance",
+    "watch TV",
+    "paint",
+    "cook",
+    "ride a bike",
+    "talk on the phone",
+    "play the piano",
+    "listen to music",
+    "read a book",
+    "swim",
+    "run",
+    "drink tea",
+    "play football",
+    "write a letter",
+    "sleep",
+    "draw",
+    "sing",
+    "walk the dog",
+    "wash the car",
+    "do homework",
+    "eat pizza",
+    "study English",
+    "play chess",
+    "take photos",
+    "clean the room",
+    "drive a car",
+    "make a cake",
+    "jump",
+    "fly a kite",
+    "water the flowers",
+    "play the guitar",
+    "ride a horse",
+    "feed the cat",
+    "play computer games",
+    "wash the dishes",
+    "go shopping",
+    "read comics",
+    "play tennis"
+  ],
+
+  /* Пары подлежащих: слева единственное число, справа множественное */
+  subjectPairs: [
+    { left: "Mary", right: "her friends", leftNumber: "sg", rightNumber: "pl" },
+    { left: "Tom", right: "the boys", leftNumber: "sg", rightNumber: "pl" },
+    { left: "She", right: "They", leftNumber: "sg", rightNumber: "pl" },
+    { left: "My sister", right: "My parents", leftNumber: "sg", rightNumber: "pl" },
+    { left: "The cat", right: "The dogs", leftNumber: "sg", rightNumber: "pl" },
+    { left: "He", right: "We", leftNumber: "sg", rightNumber: "pl" },
+    { left: "Ann", right: "the girls", leftNumber: "sg", rightNumber: "pl" },
+    { left: "My brother", right: "My friends", leftNumber: "sg", rightNumber: "pl" }
+  ],
+
+  /* Режим квантификаторов — колонки как на бумажном поле */
+  quantifiersLeft: ["little", "many", "a few", "a lot of"],
+  quantifiersRight: ["some", "a little", "few", "much"],
+
+  /* Существительные: type = count (исчисляемое) или uncount (неисчисляемое) */
+  nouns: [
+    { text: "bar of chocolate", type: "count" },
+    { text: "snow", type: "uncount" },
+    { text: "banana", type: "count" },
+    { text: "pencil", type: "count" },
+    { text: "piece of cheese", type: "count" },
+    { text: "juice", type: "uncount" },
+    { text: "olive oil", type: "uncount" },
+    { text: "salt", type: "uncount" },
+    { text: "jar of jam", type: "count" },
+    { text: "apple", type: "count" },
+    { text: "egg", type: "count" },
+    { text: "orange", type: "count" },
+    { text: "tomato", type: "count" },
+    { text: "sandwich", type: "count" },
+    { text: "biscuit", type: "count" },
+    { text: "bottle of water", type: "count" },
+    { text: "cup of tea", type: "count" },
+    { text: "slice of bread", type: "count" },
+    { text: "potato", type: "count" },
+    { text: "carrot", type: "count" },
+    { text: "rice", type: "uncount" },
+    { text: "milk", type: "uncount" },
+    { text: "sugar", type: "uncount" },
+    { text: "bread", type: "uncount" },
+    { text: "butter", type: "uncount" },
+    { text: "cheese", type: "uncount" },
+    { text: "water", type: "uncount" },
+    { text: "tea", type: "uncount" },
+    { text: "coffee", type: "uncount" },
+    { text: "honey", type: "uncount" },
+    { text: "flour", type: "uncount" },
+    { text: "soup", type: "uncount" },
+    { text: "meat", type: "uncount" },
+    { text: "lemon", type: "count" }
+  ]
+};
