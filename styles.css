@@ -77,16 +77,6 @@ body {
   line-height: 1.4;
   text-align: center;
 }
-.side-sea {
-  margin-top: auto;
-  height: 168px;
-  border-radius: 18px;
-  border: 1px solid rgba(180, 210, 255, 0.22);
-  background:
-    linear-gradient(180deg, rgba(6, 16, 36, 0.08), rgba(6, 16, 36, 0.18)),
-    url("img/night-sea-banner.jpg") 78% 62% / cover no-repeat;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
-}
 .app-main { min-width: 0; }
 
 .topbar {
