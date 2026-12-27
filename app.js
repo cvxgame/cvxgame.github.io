@@ -89,7 +89,7 @@
 
   const state = {
     screen: "lobby",
-    mode: "tenses",
+    mode: "pres-simple-cont",
     role: null, // host | guest | bot
     roomCode: "",
     config: null,
@@ -197,7 +197,7 @@
 
   function selectedMode() {
     const el = document.querySelector('input[name="mode"]:checked');
-    return el ? el.value : "tenses";
+    return el ? el.value : "pres-simple-cont";
   }
 
   function formClass(row) {
@@ -293,32 +293,97 @@
     return rows;
   }
 
-  function generateConfig(mode) {
-    if (mode === "quantifiers") {
-      const nouns = pick(VOCAB.nouns, 9);
-      return {
-        mode: "quantifiers",
-        custom: false,
-        title: "(a) little, (a) few, some, many, much",
-        leftLabel: "there is / there are",
-        rightLabel: "he has got",
-        columns: VOCAB.quantifiersLeft.concat(VOCAB.quantifiersRight).map((q) => ({ text: q })),
-        rows: nouns.map((n) => ({ text: n.text, nounType: n.type })),
-        subjects: { left: "there is / there are", right: "he has got", leftNumber: "na", rightNumber: "na" }
-      };
+  function modeById(id) {
+    const modes = VOCAB.modes || [];
+    const alias = id === "tenses" ? "pres-simple-cont" : id;
+    return modes.find((item) => item.id === alias) || modes[0];
+  }
+
+  function rowEntry(mode, text) {
+    const row = { text: text };
+    if (mode.layout === "quantifiers") {
+      row.nounType = (mode.nounTypes && mode.nounTypes[text]) || "count";
     }
-    const subjects = currentSubjects();
-    const verbs = pick(VOCAB.verbs, 8);
+    return row;
+  }
+
+  function boardFromMode(mode, columns, rows, subjects) {
+    const pair = mode.layout === "pair";
+    const left = pair ? subjects.left : mode.leftLabel;
+    const right = pair ? subjects.right : (mode.rightLabel || "");
     return {
-      mode: "tenses",
+      mode: mode.id,
+      layout: mode.layout,
+      split: !!mode.split,
       custom: false,
-      title: "Pr. S, Pr. Cont.",
-      leftLabel: subjects.left,
-      rightLabel: subjects.right,
-      columns: verbs.map((v) => ({ text: v })),
-      rows: pickSectorMarkers(),
-      subjects
+      title: mode.title,
+      corner: mode.corner || "",
+      leftLabel: left,
+      rightLabel: right,
+      columns: columns.map((text) => ({ text: text })),
+      rows: rows.map((text) => rowEntry(mode, text)),
+      subjects: pair
+        ? subjects
+        : { left: left, right: right, leftNumber: "na", rightNumber: "na" }
     };
+  }
+
+  function generateConfig(modeId) {
+    const mode = modeById(modeId);
+    const subjects = mode.layout === "pair" ? currentSubjects() : null;
+    return boardFromMode(mode, mode.columns, mode.rows, subjects);
+  }
+
+  function shuffledList(base, alts, count) {
+    const pool = [];
+    (alts || []).concat(base || []).forEach((item) => {
+      if (item && pool.indexOf(item) === -1) pool.push(item);
+    });
+    if (pool.length <= count) return (base || []).slice();
+    return pick(pool, count);
+  }
+
+  function shuffleConfig(modeId) {
+    const mode = modeById(modeId);
+    const subjects = mode.layout === "pair" ? currentSubjects() : null;
+    const currentColumns = state.config && state.config.columns
+      ? state.config.columns.map((col) => col.text).join("|")
+      : "";
+    const columns = mode.shuffleColumns && mode.shuffleColumns.length === COLS
+      ? (currentColumns === mode.columns.join("|") ? mode.shuffleColumns.slice() : mode.columns.slice())
+      : shuffledList(mode.columns, mode.altColumns, COLS);
+    const rows = mode.layout === "quantifiers" || mode.layout === "there-is" || mode.layout === "col-subject"
+      ? shuffledList(mode.rows, mode.altRows, ROWS)
+      : (mode.altRows && mode.altRows.length > ROWS ? shuffledList(mode.rows, mode.altRows, ROWS) : mode.rows.slice());
+    return boardFromMode(mode, columns, rows, subjects);
+  }
+
+  function fillModeCards() {
+    const grid = document.querySelector(".mode-grid");
+    if (!grid || !VOCAB.modes) return;
+    grid.innerHTML = "";
+    VOCAB.modes.forEach((mode, index) => {
+      const label = document.createElement("label");
+      label.className = "mode-card";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "mode";
+      input.value = mode.id;
+      input.checked = index === 0;
+      const strong = document.createElement("strong");
+      strong.textContent = mode.title;
+      const span = document.createElement("span");
+      span.textContent = mode.lead;
+      label.appendChild(input);
+      label.appendChild(strong);
+      label.appendChild(span);
+      grid.appendChild(label);
+    });
+  }
+
+  function usesSubjectPair(modeId) {
+    const mode = modeById(modeId);
+    return !!(mode && mode.layout === "pair");
   }
 
   function cleanWord(value) {
@@ -334,7 +399,8 @@
     const base = state.config || generateConfig(state.mode || selectedMode());
     const boardReady = ui.previewBoard && ui.previewBoard.querySelector("[data-edit='left']");
     const left = boardReady ? boardEditValue("[data-edit='left']") : cleanWord(base.leftLabel);
-    const right = boardReady ? boardEditValue("[data-edit='right']") : cleanWord(base.rightLabel);
+    const rightInput = ui.previewBoard && ui.previewBoard.querySelector("[data-edit='right']");
+    const right = rightInput ? boardEditValue("[data-edit='right']") : cleanWord(base.rightLabel);
     const columns = [];
     const rows = [];
     for (let c = 0; c < COLS; c++) {
@@ -348,24 +414,28 @@
     }
     return {
       mode: base.mode,
+      layout: base.layout || "pair",
+      split: base.split !== false && (base.layout || "pair") !== "row-subject" && (base.layout || "pair") !== "col-subject" && (base.layout || "pair") !== "there-is" && (base.layout || "pair") !== "passive",
       custom: true,
       title: base.title,
+      corner: base.corner || "",
       leftLabel: left,
       rightLabel: right,
       columns,
       rows,
       subjects: {
         left,
-        right,
-        leftNumber: base.mode === "quantifiers" ? "na" : "sg",
-        rightNumber: base.mode === "quantifiers" ? "na" : "pl"
+        right: right || left,
+        leftNumber: base.layout === "pair" ? "sg" : "na",
+        rightNumber: base.layout === "pair" ? "pl" : "na"
       }
     };
   }
 
   function customConfigError(config) {
     if (!config) return "Сначала впишите слова.";
-    if (!config.leftLabel || !config.rightLabel) return "Впишите подписи слева и справа.";
+    if (!config.leftLabel) return "Впишите подпись на поле.";
+    if (config.split && !config.rightLabel) return "Впишите подписи слева и справа.";
     if (!config.columns || config.columns.length !== COLS || config.columns.some((c) => !c.text)) {
       return "Впишите слово в каждый из 8 столбцов.";
     }
@@ -385,7 +455,7 @@
     const input = document.createElement("input");
     input.type = "text";
     input.className = "board-edit" + (vertical ? " vertical" : "");
-    input.maxLength = 32;
+    input.maxLength = 48;
     input.value = value || "";
     input.dataset.edit = editKey;
     input.dataset.testid = "custom-" + editKey;
@@ -414,7 +484,7 @@
       });
     }
     if (ui.customWordsHint) ui.customWordsHint.hidden = !custom;
-    if (ui.subjectField) ui.subjectField.hidden = custom || state.mode !== "tenses";
+    if (ui.subjectField) ui.subjectField.hidden = custom || !usesSubjectPair(state.mode);
     const shuffle = $("btnShuffle");
     if (shuffle) shuffle.hidden = custom;
     if (custom) {
@@ -434,39 +504,92 @@
     const form = formSymbol(r);
     const formName = form === "+" ? "утверждение" : form === "−" ? "отрицание" : "вопрос";
     const left = c < 4;
-    if (config.mode === "quantifiers") {
+    const layout = config.layout || (config.mode === "quantifiers" ? "quantifiers" : "pair");
+    if (layout === "quantifiers") {
       return {
         form,
         formName,
+        layout,
         structure: left ? config.leftLabel : config.rightLabel,
         quantifier: config.columns[c].text,
         noun: config.rows[r].text,
         nounType: config.rows[r].nounType,
-        mode: "quantifiers"
+        mode: config.mode
+      };
+    }
+    if (layout === "row-subject") {
+      return {
+        form,
+        formName,
+        layout,
+        subject: config.rows[r].text,
+        verb: config.columns[c].text,
+        marker: config.title || config.leftLabel,
+        mode: config.mode
+      };
+    }
+    if (layout === "col-subject") {
+      return {
+        form,
+        formName,
+        layout,
+        subject: config.columns[c].text,
+        verb: config.rows[r].text,
+        marker: config.title || config.leftLabel,
+        mode: config.mode
+      };
+    }
+    if (layout === "there-is") {
+      return {
+        form,
+        formName,
+        layout,
+        structure: config.corner || "a, an, some, any",
+        quantifier: config.rows[r].text,
+        noun: config.columns[c].text,
+        mode: config.mode
+      };
+    }
+    if (layout === "passive") {
+      return {
+        form,
+        formName,
+        layout,
+        subject: config.columns[c].text,
+        verb: config.rows[r].text,
+        marker: config.title || "Passive Voice",
+        mode: config.mode
       };
     }
     return {
       form,
       formName,
+      layout: "pair",
       subject: left ? config.subjects.left : config.subjects.right,
       number: left ? config.subjects.leftNumber : config.subjects.rightNumber,
       verb: config.columns[c].text,
       marker: config.rows[r].text,
-      mode: "tenses"
+      mode: config.mode
     };
   }
 
   function promptSentenceHint(p) {
     if (!p) return "Выберите клетку на поле соперника";
-    if (p.mode === "quantifiers") {
+    if (p.layout === "quantifiers" || p.mode === "quantifiers") {
       return p.structure + "  ·  " + p.quantifier + "  ·  " + p.noun;
+    }
+    if (p.layout === "there-is") {
+      return p.structure + "  ·  " + p.quantifier + "  ·  " + p.noun;
+    }
+    if (p.layout === "row-subject" || p.layout === "col-subject" || p.layout === "passive") {
+      return p.subject + "  ·  " + p.verb + "  ·  " + p.marker;
     }
     return p.subject + "  ·  " + p.verb + "  ·  " + p.marker;
   }
 
   function promptLogText(p) {
     if (!p) return "";
-    if (p.mode === "quantifiers") {
+    if (p.layout === "quantifiers" || p.mode === "quantifiers" || p.layout === "there-is") {
       return p.form + " | " + p.structure + " | " + p.quantifier + " | " + p.noun;
     }
     return p.form + " | " + p.subject + " | " + p.verb + " | " + p.marker;
@@ -614,23 +737,33 @@
     board.className = "gboard" + (opts.interactive ? " interactive" : "") + (opts.editable ? " editable" : "");
     board.setAttribute("data-board-kind", opts.kind || "");
 
+    const split = config.split !== false && !!config.rightLabel;
+    board.style.gridTemplateColumns = "42px var(--label) repeat(" + config.columns.length + ", var(--cell))";
+
     const corner1 = document.createElement("div");
     corner1.className = "corner";
     corner1.style.gridColumn = "span 2";
     corner1.style.background = "";
+    if (config.corner) {
+      corner1.className = "corner corner-hint";
+      corner1.textContent = config.corner;
+    }
     board.appendChild(corner1);
 
     const left = document.createElement("div");
-    left.className = "subj left";
-    if (opts.editable) left.appendChild(makeBoardEdit(config.leftLabel, "left", "Подпись слева", false));
+    left.className = "subj left" + (split ? "" : " wide");
+    if (!split) left.style.gridColumn = "span " + config.columns.length;
+    if (opts.editable) left.appendChild(makeBoardEdit(config.leftLabel, "left", split ? "Подпись слева" : "Название поля", false));
     else left.textContent = config.leftLabel;
     board.appendChild(left);
 
-    const right = document.createElement("div");
-    right.className = "subj right";
-    if (opts.editable) right.appendChild(makeBoardEdit(config.rightLabel, "right", "Подпись справа", false));
-    else right.textContent = config.rightLabel;
-    board.appendChild(right);
+    if (split) {
+      const right = document.createElement("div");
+      right.className = "subj right";
+      if (opts.editable) right.appendChild(makeBoardEdit(config.rightLabel, "right", "Подпись справа", false));
+      else right.textContent = config.rightLabel;
+      board.appendChild(right);
+    }
 
     const corner2 = document.createElement("div");
     corner2.className = "corner";
@@ -640,7 +773,7 @@
 
     config.columns.forEach((col, c) => {
       const h = document.createElement("div");
-      h.className = "colh" + (c === 4 ? " split-v" : "");
+      h.className = "colh" + (split && c === 4 ? " split-v" : "");
       h.title = col.text;
       if (opts.editable) {
         h.appendChild(makeBoardEdit(col.text, "col-" + c, "Столбец " + (c + 1), true));
@@ -670,7 +803,7 @@
       for (let c = 0; c < COLS; c++) {
         const cell = document.createElement("div");
         cell.className = "cell " + formClass(r);
-        if (c === 4) cell.classList.add("split-v");
+        if (split && c === 4) cell.classList.add("split-v");
         if (r === 3 || r === 6) cell.classList.add("split-h");
         cell.dataset.r = String(r);
         cell.dataset.c = String(c);
@@ -787,7 +920,7 @@
     ui.promptMain.textContent = promptSentenceHint(p);
     const bits = [];
     bits.push(chip("form", p.form + "  " + p.formName));
-    if (p.mode === "quantifiers") {
+    if (p.layout === "quantifiers" || p.mode === "quantifiers" || p.layout === "there-is") {
       bits.push(chip("", p.structure));
       bits.push(chip("", p.quantifier));
       bits.push(chip("", p.noun));
@@ -1702,7 +1835,7 @@
     state.roomCode = code;
     ui.roomPanel.hidden = false;
     ui.setupControls.hidden = false;
-    ui.subjectField.hidden = state.mode !== "tenses";
+    ui.subjectField.hidden = !usesSubjectPair(state.mode);
     ui.setupTitle.textContent = "Комната создана";
     ui.setupLead.textContent = "Отправьте ученику код или ссылку.";
     ui.studentField.hidden = false;
@@ -1761,7 +1894,7 @@
     ui.connStatus.hidden = true;
     ui.roomPanel.hidden = true;
     ui.setupControls.hidden = false;
-    ui.subjectField.hidden = state.mode !== "tenses";
+    ui.subjectField.hidden = !usesSubjectPair(state.mode);
     ui.setupTitle.textContent = "Тренировка с ботом";
     ui.setupLead.textContent = "Можно перемешать слова или вписать свои, затем начать расстановку.";
     ui.waitLine.textContent = "Бот готов. Нажмите «К расстановке кораблей».";
@@ -1798,7 +1931,7 @@
     if (state.role === "guest") return;
     state.mode = state.config ? state.config.mode : selectedMode();
     if (!(state.config && state.config.custom)) {
-      state.config = generateConfig(state.mode);
+      state.config = shuffleConfig(state.mode);
     }
     if (state.role === "bot") setupBotFleet();
     if (state.role === "host") send({ type: "newGame", config: state.config });
@@ -1936,6 +2069,7 @@
   }
 
   function bind() {
+    fillModeCards();
     fillSubjectSelect();
     ui.instantFire.checked = localStorage.getItem("gbs-instant") === "1";
 
@@ -1967,7 +2101,7 @@
     $("btnShuffle").addEventListener("click", () => {
       state.mode = state.config ? state.config.mode : selectedMode();
       state.wordsMode = "random";
-      state.config = generateConfig(state.mode);
+      state.config = shuffleConfig(state.mode);
       renderPreview();
       if (state.role === "host" && state.connected) send({ type: "config", config: state.config });
       toast("Новые слова на поле");
@@ -1995,8 +2129,8 @@
     ui.subjectPair.addEventListener("change", () => {
       ui.customSubjects.hidden = ui.subjectPair.value !== "custom";
       if (state.wordsMode === "custom") return;
-      if (state.config && state.config.mode === "tenses") {
-        state.config = generateConfig("tenses");
+      if (state.config && usesSubjectPair(state.config.mode)) {
+        state.config = generateConfig(state.config.mode);
         renderPreview();
         if (state.role === "host" && state.connected) send({ type: "config", config: state.config });
       }
