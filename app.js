@@ -44,6 +44,10 @@
     statusText: $("statusText"),
     roomPanel: $("roomPanel"),
     roomCode: $("roomCode"),
+    studentField: $("studentField"),
+    studentName: $("studentName"),
+    saveList: $("saveList"),
+    saveFile: $("saveFile"),
     inviteLink: $("inviteLink"),
     waitLine: $("waitLine"),
     setupTitle: $("setupTitle"),
@@ -125,8 +129,13 @@
     intentionalClose: false,
     pendingJoin: "",
     wordsMode: "random",
-    configSyncTimer: null
+    configSyncTimer: null,
+    studentName: "",
+    theirShips: null,
+    pendingRestore: null
   };
+
+  const SAVE_KEY = "gbs-saves-v1";
 
   function emptyGrid() {
     return Array.from({ length: ROWS }, () => Array(COLS).fill(""));
@@ -727,6 +736,9 @@
     renderFleetList();
     renderBoard(ui.placeBoard, { kind: "place", showShips: true, interactive: true });
     ui.placeWait.hidden = !state.iAmReady;
+    const guest = state.role === "guest";
+    $("btnSavePlace").hidden = guest;
+    $("btnSavePlaceFile").hidden = guest;
   }
 
   function renderPreview() {
@@ -746,6 +758,9 @@
     });
     ui.turnPill.textContent = state.gameOver ? "Игра окончена" : state.myTurn ? "Ваш ход" : "Ход соперника";
     ui.turnPill.classList.toggle("wait", !state.myTurn && !state.gameOver);
+    const guest = state.role === "guest";
+    $("btnSaveGame").hidden = guest;
+    $("btnSaveGameFile").hidden = guest;
     updatePrompt();
     renderLog();
   }
@@ -846,7 +861,317 @@
       }
       showScreen("battle");
       renderBattle();
+      autosaveGame();
     }
+  }
+
+  function readSaves() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeSaves(list) {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(list));
+  }
+
+  function studentKey(name) {
+    return cleanWord(name).toLocaleLowerCase("ru");
+  }
+
+  function currentStudentName() {
+    const typed = ui.studentName ? cleanWord(ui.studentName.value) : "";
+    return typed || cleanWord(state.studentName);
+  }
+
+  function cloneShips(ships) {
+    return (ships || []).map((ship) => ({
+      id: ship.id,
+      size: ship.size,
+      hits: ship.hits || 0,
+      cells: ship.cells.map((cell) => ({ r: cell.r, c: cell.c }))
+    }));
+  }
+
+  function validSave(save) {
+    return !!(save && save.v === 1 && cleanWord(save.studentName) && save.config && save.myShips);
+  }
+
+  function buildSave() {
+    const name = currentStudentName();
+    if (!name) return null;
+    if (state.role !== "host" && state.role !== "bot") return null;
+    if (state.screen !== "place" && state.screen !== "battle") return null;
+    const theirShips = state.role === "bot" ? state._botShips : state.theirShips;
+    return {
+      v: 1,
+      studentName: name,
+      savedAt: Date.now(),
+      role: state.role,
+      mode: state.mode,
+      config: state.config,
+      screen: state.screen,
+      myShips: cloneShips(state.myShips),
+      theirShips: theirShips ? cloneShips(theirShips) : null,
+      enemyShots: cloneGrid(state.enemyShots),
+      incoming: cloneGrid(state.incoming),
+      iAmReady: !!state.iAmReady,
+      theyAreReady: !!state.theyAreReady,
+      myTurn: !!state.myTurn,
+      gameOver: !!state.gameOver,
+      winner: state.winner,
+      log: state.log.slice(),
+      lastShot: ui.lastShot ? ui.lastShot.textContent : ""
+    };
+  }
+
+  function storeSave(save) {
+    if (!validSave(save)) return false;
+    const key = studentKey(save.studentName);
+    const list = readSaves().filter((item) => studentKey(item.studentName) !== key);
+    list.unshift(save);
+    writeSaves(list);
+    renderSaveList();
+    return true;
+  }
+
+  function autosaveGame() {
+    const save = buildSave();
+    if (save) storeSave(save);
+  }
+
+  function saveGameNow(download) {
+    if (state.role === "guest") {
+      toast("Сохранение делает учитель");
+      return;
+    }
+    const name = currentStudentName();
+    if (!name) {
+      toast("Сначала впишите имя ученика");
+      if (ui.studentName) ui.studentName.focus();
+      return;
+    }
+    state.studentName = name;
+    if (ui.studentName) ui.studentName.value = name;
+    const save = buildSave();
+    if (!save || !storeSave(save)) {
+      toast("Сейчас сохранять нечего");
+      return;
+    }
+    if (download) downloadSave(save);
+    else toast("Игра ученика " + name + " сохранена");
+  }
+
+  function downloadSave(save) {
+    const blob = new Blob([JSON.stringify(save, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safe = cleanWord(save.studentName).replace(/[^\wа-яА-ЯёЁ-]+/g, "-") || "uchenik";
+    link.href = url;
+    link.download = "morskoy-boy-" + safe + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function formatSaveTime(ts) {
+    try {
+      return new Date(ts).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function renderSaveList() {
+    if (!ui.saveList) return;
+    const list = readSaves().filter(validSave);
+    ui.saveList.innerHTML = "";
+    if (!list.length) {
+      const empty = document.createElement("p");
+      empty.className = "hint";
+      empty.textContent = "Пока нет сохранений.";
+      ui.saveList.appendChild(empty);
+      return;
+    }
+    list.forEach((save) => {
+      const card = document.createElement("div");
+      card.className = "save-card";
+      card.dataset.testid = "save-card";
+      const info = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = save.studentName;
+      const meta = document.createElement("span");
+      const stage = save.gameOver ? "партия окончена" : save.screen === "battle" ? "идёт бой" : "расстановка";
+      meta.textContent = stage + " · " + formatSaveTime(save.savedAt);
+      info.appendChild(title);
+      info.appendChild(meta);
+      const actions = document.createElement("div");
+      actions.className = "save-card-actions";
+      const cont = document.createElement("button");
+      cont.type = "button";
+      cont.className = "btn btn-primary btn-small";
+      cont.textContent = "Продолжить";
+      cont.dataset.testid = "continue-save";
+      cont.addEventListener("click", () => continueSave(save));
+      const file = document.createElement("button");
+      file.type = "button";
+      file.className = "btn btn-secondary btn-small";
+      file.textContent = "Скачать";
+      file.addEventListener("click", () => downloadSave(save));
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn btn-ghost btn-small";
+      del.textContent = "Удалить";
+      del.addEventListener("click", () => {
+        writeSaves(readSaves().filter((item) => studentKey(item.studentName) !== studentKey(save.studentName)));
+        renderSaveList();
+      });
+      actions.appendChild(cont);
+      actions.appendChild(file);
+      actions.appendChild(del);
+      card.appendChild(info);
+      card.appendChild(actions);
+      ui.saveList.appendChild(card);
+    });
+  }
+
+  function applyHostSave(save) {
+    state.config = save.config;
+    state.mode = save.config.mode;
+    state.wordsMode = save.config.custom ? "custom" : "random";
+    state.studentName = save.studentName;
+    if (ui.studentName) ui.studentName.value = save.studentName;
+    state.myShips = cloneShips(save.myShips);
+    state.myGrid = rebuildGridFromShips(state.myShips);
+    state.theirShips = save.theirShips ? cloneShips(save.theirShips) : null;
+    state.enemyShots = cloneGrid(save.enemyShots || emptyGrid());
+    state.incoming = cloneGrid(save.incoming || emptyGrid());
+    state.iAmReady = !!save.iAmReady;
+    state.theyAreReady = !!save.theyAreReady;
+    state.myTurn = !!save.myTurn;
+    state.gameOver = !!save.gameOver;
+    state.winner = save.winner || null;
+    state.log = (save.log || []).slice();
+    state.selectedShot = null;
+    state.hoverShot = null;
+    if (save.role === "bot" && state.theirShips) {
+      state._botShips = cloneShips(state.theirShips);
+      state._botGrid = rebuildGridFromShips(state._botShips);
+    }
+    if (ui.lastShot) ui.lastShot.textContent = save.lastShot || "Игра продолжена";
+  }
+
+  function restoreGuest(msg) {
+    state.config = msg.config;
+    state.mode = msg.config.mode;
+    state.wordsMode = msg.config.custom ? "custom" : "random";
+    state.myShips = cloneShips(msg.ships || []);
+    state.myGrid = rebuildGridFromShips(state.myShips);
+    state.enemyShots = cloneGrid(msg.enemyShots || emptyGrid());
+    state.incoming = cloneGrid(msg.incoming || emptyGrid());
+    state.iAmReady = !!msg.iAmReady;
+    state.theyAreReady = true;
+    state.myTurn = !!msg.myTurn;
+    state.gameOver = !!msg.gameOver;
+    state.winner = null;
+    state.log = ["Игра продолжена с сохранения учителя"];
+    state.selectedShot = null;
+    ui.winOverlay.hidden = !state.gameOver;
+    if (state.gameOver) {
+      ui.winTitle.textContent = msg.hostWon ? "Поражение" : "Победа!";
+      ui.winText.textContent = "Партия была сохранена уже законченной.";
+    }
+    if (msg.screen === "battle" || state.iAmReady) {
+      showScreen("battle");
+      renderBattle();
+    } else {
+      showScreen("place");
+      renderPlace();
+    }
+    toast("Игра продолжена");
+    send({ type: "restored" });
+  }
+
+  function sendRestore() {
+    const save = state.pendingRestore;
+    if (!save || state.role !== "host") return;
+    send({
+      type: "restore",
+      config: save.config,
+      ships: save.theirShips || [],
+      enemyShots: save.incoming,
+      incoming: save.enemyShots,
+      iAmReady: !!save.theyAreReady,
+      myTurn: save.screen === "battle" ? !save.myTurn : false,
+      gameOver: !!save.gameOver,
+      hostWon: save.winner === "me",
+      screen: save.screen,
+      studentName: save.studentName
+    });
+  }
+
+  function continueSave(save) {
+    if (!validSave(save)) {
+      toast("Это сохранение не открывается");
+      return;
+    }
+    storeSave(save);
+    destroyPeer();
+    state.pendingRestore = save;
+    state.studentName = save.studentName;
+    state.theirShips = save.theirShips ? cloneShips(save.theirShips) : null;
+    if (save.role === "bot") {
+      state.role = "bot";
+      applyHostSave(save);
+      ui.connStatus.hidden = true;
+      if (save.screen === "battle" && save.iAmReady) {
+        showScreen("battle");
+        renderBattle();
+        if (state.gameOver) finishGame(save.winner === "me");
+        else if (!state.myTurn) scheduleBot();
+      } else {
+        showScreen("place");
+        renderPlace();
+      }
+      toast("Продолжаем игру: " + save.studentName);
+      return;
+    }
+    const code = makeRoomCode();
+    state.roomCode = code;
+    state.role = "host";
+    state.config = save.config;
+    state.mode = save.config.mode;
+    ui.roomPanel.hidden = false;
+    ui.setupControls.hidden = true;
+    ui.studentField.hidden = false;
+    ui.studentName.value = save.studentName;
+    ui.setupTitle.textContent = "Продолжаем игру";
+    ui.setupLead.textContent = "Отправьте ученику новую ссылку. Партия " + save.studentName + " продолжится с сохранённого места.";
+    ui.waitLine.textContent = "Ждём ученика, чтобы продолжить сохранение…";
+    showScreen("setup");
+    state.sessionId = makeSessionId();
+    state.seenMids = {};
+    startHostNet(code, false);
+  }
+
+  function finishHostRestore() {
+    const save = state.pendingRestore;
+    if (!save) return;
+    applyHostSave(save);
+    state.pendingRestore = null;
+    if (save.screen === "battle" && save.iAmReady && save.theyAreReady && save.theirShips) {
+      showScreen("battle");
+      renderBattle();
+      if (state.gameOver) finishGame(save.winner === "me");
+    } else {
+      showScreen("place");
+      renderPlace();
+    }
+    toast("Ученик на месте, игра продолжена");
   }
 
   function markSunk(grid, cells) {
@@ -919,10 +1244,12 @@
     if (outcome.gameOver) {
       finishGame(true);
       if (state.role !== "bot") send({ type: "gameOver", winner: "shooter" });
+      autosaveGame();
       return;
     }
     state.myTurn = outcome.result !== "miss";
     renderBattle();
+    autosaveGame();
     if (state.role === "bot" && !state.myTurn && !state.gameOver) scheduleBot();
   }
 
@@ -946,10 +1273,12 @@
     }
     if (outcome.gameOver) {
       finishGame(false);
+      autosaveGame();
       return outcome;
     }
     state.myTurn = outcome.result === "miss";
     if (state.screen === "battle") renderBattle();
+    autosaveGame();
     return outcome;
   }
 
@@ -1079,8 +1408,11 @@
     ui.netOverlay.hidden = true;
     setStatus("ok", "Соперник на связи");
     if (state.role === "host") {
-      ui.waitLine.textContent = "Ученик подключился. Можно начинать.";
-      if (first) send({ type: "config", config: state.config, roleHint: "guest" });
+      ui.waitLine.textContent = state.pendingRestore
+        ? "Ученик подключился. Возвращаем сохранённую игру."
+        : "Ученик подключился. Можно начинать.";
+      if (state.pendingRestore) sendRestore();
+      else if (first) send({ type: "config", config: state.config, roleHint: "guest" });
     }
     if (state.role === "guest" && first) {
       send({ type: "hello" });
@@ -1265,11 +1597,21 @@
     switch (msg.type) {
       case "hello":
         if (state.role === "host") {
-          send({ type: "config", config: state.config });
-          if (state.screen === "place" || state.screen === "battle") {
-            send({ type: "phase", screen: state.screen, iAmReady: state.iAmReady });
+          if (state.pendingRestore) {
+            sendRestore();
+          } else {
+            send({ type: "config", config: state.config });
+            if (state.screen === "place" || state.screen === "battle") {
+              send({ type: "phase", screen: state.screen, iAmReady: state.iAmReady });
+            }
           }
         }
+        break;
+      case "restore":
+        if (state.role === "guest") restoreGuest(msg);
+        break;
+      case "restored":
+        if (state.role === "host" && state.pendingRestore) finishHostRestore();
         break;
       case "config":
         state.config = msg.config;
@@ -1280,6 +1622,7 @@
           ui.setupLead.textContent = "Поле уже собрано. Дождитесь начала или переходите к расстановке, когда учитель откроет её.";
           ui.roomPanel.hidden = true;
           ui.setupControls.hidden = true;
+          ui.studentField.hidden = true;
           ui.waitLine.textContent = "Слова получены. Ждём, когда учитель начнёт расстановку.";
           showScreen("setup");
           renderPreview();
@@ -1292,8 +1635,10 @@
         break;
       case "ready":
         state.theyAreReady = true;
+        if (msg.ships) state.theirShips = cloneShips(msg.ships);
         if (state.iAmReady) maybeStartBattle();
         else toast("Соперник уже расставил корабли");
+        autosaveGame();
         break;
       case "battleStart":
         state.theyAreReady = true;
@@ -1342,6 +1687,9 @@
     ui.subjectField.hidden = state.mode !== "tenses";
     ui.setupTitle.textContent = "Комната создана";
     ui.setupLead.textContent = "Отправьте ученику код или ссылку.";
+    ui.studentField.hidden = false;
+    state.pendingRestore = null;
+    state.theirShips = null;
     showScreen("setup");
     setWordsMode("random");
     renderPreview();
@@ -1399,6 +1747,9 @@
     ui.setupTitle.textContent = "Тренировка с ботом";
     ui.setupLead.textContent = "Можно перемешать слова или вписать свои, затем начать расстановку.";
     ui.waitLine.textContent = "Бот готов. Нажмите «К расстановке кораблей».";
+    ui.studentField.hidden = false;
+    state.pendingRestore = null;
+    state.theirShips = null;
     showScreen("setup");
     setWordsMode("random");
     renderPreview();
@@ -1422,6 +1773,7 @@
     }
     if (state.role === "bot") setupBotFleet();
     startPlacement();
+    autosaveGame();
   }
 
   function newGame() {
@@ -1442,7 +1794,10 @@
     state.role = null;
     state.config = null;
     state.wordsMode = "random";
+    state.pendingRestore = null;
+    state.theirShips = null;
     clearTimeout(state.configSyncTimer);
+    renderSaveList();
     ui.connStatus.hidden = true;
     ui.winOverlay.hidden = true;
     ui.netOverlay.hidden = true;
@@ -1635,6 +1990,7 @@
       if (state.iAmReady) return;
       if (!randomPlace()) toast("Не удалось расставить, попробуйте ещё раз");
       renderPlace();
+      autosaveGame();
     });
     $("btnClear").addEventListener("click", () => {
       if (state.iAmReady) return;
@@ -1643,6 +1999,31 @@
       state.selectedShipId = FLEET_SPEC[0].id;
       state.selectedSize = 3;
       renderPlace();
+    });
+    $("btnSavePlace").addEventListener("click", () => saveGameNow(false));
+    $("btnSaveGame").addEventListener("click", () => saveGameNow(false));
+    $("btnSavePlaceFile").addEventListener("click", () => saveGameNow(true));
+    $("btnSaveGameFile").addEventListener("click", () => saveGameNow(true));
+    ui.studentName.addEventListener("change", () => {
+      state.studentName = cleanWord(ui.studentName.value);
+      ui.studentName.value = state.studentName;
+      autosaveGame();
+    });
+    ui.saveFile.addEventListener("change", () => {
+      const file = ui.saveFile.files && ui.saveFile.files[0];
+      ui.saveFile.value = "";
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const save = JSON.parse(String(reader.result || ""));
+          if (!validSave(save) || !storeSave(save)) throw new Error("bad save");
+          toast("Файл ученика " + save.studentName + " загружен");
+        } catch (e) {
+          toast("Этот файл не похож на сохранение игры");
+        }
+      };
+      reader.readAsText(file);
     });
     $("btnReady").addEventListener("click", () => {
       if (!allShipsPlaced() || state.iAmReady) return;
@@ -1654,8 +2035,9 @@
         state.theyAreReady = true;
         maybeStartBattle();
       } else {
-        send({ type: "ready" });
+        send({ type: "ready", ships: cloneShips(state.myShips) });
         maybeStartBattle();
+        autosaveGame();
       }
     });
 
@@ -1715,6 +2097,7 @@
     }
     bind();
     showScreen("lobby");
+    renderSaveList();
     bootFromUrl();
   }
 

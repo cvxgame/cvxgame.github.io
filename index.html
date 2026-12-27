@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <div class="sea-bg" aria-hidden="true"></div>
@@ -81,6 +81,15 @@
       </div>
       <button type="button" id="btnShowJoin" data-testid="show-join" hidden>Подключиться</button>
 
+      <section class="saves-panel" id="savesPanel" data-testid="saves-panel">
+        <h3>Сохранённые игры</h3>
+        <p class="hint">У каждого ученика своё сохранение. Его можно продолжить в этом браузере или скачать файлом.</p>
+        <div id="saveList" class="save-list" data-testid="save-list"></div>
+        <label class="file-load">Загрузить файл сохранения
+          <input type="file" id="saveFile" accept="application/json,.json" data-testid="save-file" />
+        </label>
+      </section>
+
       <p class="error-banner" id="lobbyError" data-testid="lobby-error" hidden></p>
 
       <details class="rules">
@@ -120,6 +129,12 @@
       </div>
 
       <p class="wait-line" id="waitLine" data-testid="wait-line">Ждём ученика…</p>
+
+      <div class="field student-field" id="studentField">
+        <label for="studentName">Имя ученика</label>
+        <input id="studentName" data-testid="student-name" maxlength="32" placeholder="Например, Маша" autocomplete="off" />
+        <span class="hint">Сохранение запишется отдельно для этого имени.</span>
+      </div>
 
       <div class="setup-controls" id="setupControls">
         <div class="setup-tabs" id="setupTabs" role="tablist" aria-label="Слова на поле">
@@ -174,6 +189,8 @@
           <button type="button" class="btn btn-secondary" id="btnRandom" data-testid="random-place">Расставить случайно</button>
           <button type="button" class="btn btn-ghost" id="btnClear" data-testid="clear-ships">Очистить</button>
           <button type="button" class="btn btn-primary" id="btnReady" data-testid="ready" disabled>Готов!</button>
+          <button type="button" class="btn btn-secondary" id="btnSavePlace" data-testid="save-place">Сохранить</button>
+          <button type="button" class="btn btn-ghost" id="btnSavePlaceFile" data-testid="save-place-file">Скачать файл</button>
         </div>
       </div>
 
@@ -205,6 +222,10 @@
       <div class="battle-meta paper">
         <div class="turn-pill" id="turnPill" data-testid="turn-pill">Ваш ход</div>
         <div class="last-shot" id="lastShot" data-testid="last-shot">Ходов пока нет</div>
+        <div class="save-actions">
+          <button type="button" class="btn btn-secondary" id="btnSaveGame" data-testid="save-game">Сохранить игру</button>
+          <button type="button" class="btn btn-ghost" id="btnSaveGameFile" data-testid="save-game-file">Скачать файл</button>
+        </div>
         <div class="board-tabs" id="boardTabs">
           <button type="button" class="tab active" data-tab="enemy">Поле соперника</button>
           <button type="button" class="tab" data-tab="mine">Моё поле</button>
@@ -263,6 +284,6 @@
     }
   </script>
   <script src="vocab.js?v=4"></script>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
