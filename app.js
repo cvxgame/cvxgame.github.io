@@ -60,11 +60,6 @@
     customRight: $("customRight"),
     previewBoard: $("previewBoard"),
     setupTabs: $("setupTabs"),
-    customEditor: $("customEditor"),
-    customLeftLabel: $("customLeftLabel"),
-    customRightLabel: $("customRightLabel"),
-    customCols: $("customCols"),
-    customRows: $("customRows"),
     customWordsHint: $("customWordsHint"),
     fleetList: $("fleetList"),
     orientLabel: $("orientLabel"),
@@ -330,19 +325,27 @@
     return String(value || "").replace(/\s+/g, " ").trim();
   }
 
+  function boardEditValue(selector) {
+    const input = ui.previewBoard && ui.previewBoard.querySelector(selector);
+    return input ? cleanWord(input.value) : "";
+  }
+
   function customConfigFromEditor() {
     const base = state.config || generateConfig(state.mode || selectedMode());
-    const left = cleanWord(ui.customLeftLabel.value);
-    const right = cleanWord(ui.customRightLabel.value);
+    const boardReady = ui.previewBoard && ui.previewBoard.querySelector("[data-edit='left']");
+    const left = boardReady ? boardEditValue("[data-edit='left']") : cleanWord(base.leftLabel);
+    const right = boardReady ? boardEditValue("[data-edit='right']") : cleanWord(base.rightLabel);
     const columns = [];
     const rows = [];
-    ui.customCols.querySelectorAll("input").forEach((input) => {
-      columns.push({ text: cleanWord(input.value) });
-    });
-    ui.customRows.querySelectorAll("input").forEach((input, r) => {
+    for (let c = 0; c < COLS; c++) {
+      const text = boardReady ? boardEditValue("[data-edit='col-" + c + "']") : cleanWord(base.columns[c] && base.columns[c].text);
+      columns.push({ text });
+    }
+    for (let r = 0; r < ROWS; r++) {
       const prev = (base.rows && base.rows[r]) || {};
-      rows.push(Object.assign({}, prev, { text: cleanWord(input.value) }));
-    });
+      const text = boardReady ? boardEditValue("[data-edit='row-" + r + "']") : cleanWord(prev.text);
+      rows.push(Object.assign({}, prev, { text }));
+    }
     return {
       mode: base.mode,
       custom: true,
@@ -372,43 +375,24 @@
     return "";
   }
 
-  function fillCustomEditor(config) {
-    if (!config) return;
-    ui.customLeftLabel.value = config.leftLabel || "";
-    ui.customRightLabel.value = config.rightLabel || "";
-    ui.customCols.innerHTML = "";
-    ui.customRows.innerHTML = "";
-    (config.columns || []).forEach((col, c) => {
-      const label = document.createElement("label");
-      label.className = "custom-slot";
-      label.innerHTML = "<span>Столбец " + (c + 1) + "</span>";
-      const input = document.createElement("input");
-      input.maxLength = 32;
-      input.value = col.text || "";
-      input.dataset.testid = "custom-col-" + c;
-      input.setAttribute("aria-label", "Столбец " + (c + 1));
-      label.appendChild(input);
-      ui.customCols.appendChild(label);
-    });
-    (config.rows || []).forEach((row, r) => {
-      const label = document.createElement("label");
-      label.className = "custom-slot";
-      label.innerHTML = "<span>" + formSymbol(r) + " · строка " + (r + 1) + "</span>";
-      const input = document.createElement("input");
-      input.maxLength = 32;
-      input.value = row.text || "";
-      input.dataset.testid = "custom-row-" + r;
-      input.setAttribute("aria-label", "Строка " + (r + 1));
-      label.appendChild(input);
-      ui.customRows.appendChild(label);
-    });
-  }
-
   function applyCustomEditor() {
     state.config = customConfigFromEditor();
     state.mode = state.config.mode;
-    renderPreview();
     scheduleConfigSync();
+  }
+
+  function makeBoardEdit(value, editKey, label, vertical) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "board-edit" + (vertical ? " vertical" : "");
+    input.maxLength = 32;
+    input.value = value || "";
+    input.dataset.edit = editKey;
+    input.dataset.testid = "custom-" + editKey;
+    input.setAttribute("aria-label", label);
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    return input;
   }
 
   function scheduleConfigSync() {
@@ -429,15 +413,13 @@
         btn.classList.toggle("active", btn.dataset.words === state.wordsMode);
       });
     }
-    if (ui.customEditor) ui.customEditor.hidden = !custom;
     if (ui.customWordsHint) ui.customWordsHint.hidden = !custom;
     if (ui.subjectField) ui.subjectField.hidden = custom || state.mode !== "tenses";
     const shuffle = $("btnShuffle");
     if (shuffle) shuffle.hidden = custom;
     if (custom) {
       if (!state.config) state.config = generateConfig(state.mode || selectedMode());
-      fillCustomEditor(state.config);
-      state.config = customConfigFromEditor();
+      state.config = Object.assign({}, state.config, { custom: true });
       renderPreview();
     } else if (state.config && state.config.custom) {
       state.config = generateConfig(state.mode || selectedMode());
@@ -629,7 +611,7 @@
       return;
     }
     const board = document.createElement("div");
-    board.className = "gboard" + (opts.interactive ? " interactive" : "");
+    board.className = "gboard" + (opts.interactive ? " interactive" : "") + (opts.editable ? " editable" : "");
     board.setAttribute("data-board-kind", opts.kind || "");
 
     const corner1 = document.createElement("div");
@@ -640,12 +622,14 @@
 
     const left = document.createElement("div");
     left.className = "subj left";
-    left.textContent = config.leftLabel;
+    if (opts.editable) left.appendChild(makeBoardEdit(config.leftLabel, "left", "Подпись слева", false));
+    else left.textContent = config.leftLabel;
     board.appendChild(left);
 
     const right = document.createElement("div");
     right.className = "subj right";
-    right.textContent = config.rightLabel;
+    if (opts.editable) right.appendChild(makeBoardEdit(config.rightLabel, "right", "Подпись справа", false));
+    else right.textContent = config.rightLabel;
     board.appendChild(right);
 
     const corner2 = document.createElement("div");
@@ -657,11 +641,15 @@
     config.columns.forEach((col, c) => {
       const h = document.createElement("div");
       h.className = "colh" + (c === 4 ? " split-v" : "");
-      const span = document.createElement("span");
-      span.textContent = col.text;
       h.title = col.text;
-      span.title = col.text;
-      h.appendChild(span);
+      if (opts.editable) {
+        h.appendChild(makeBoardEdit(col.text, "col-" + c, "Столбец " + (c + 1), true));
+      } else {
+        const span = document.createElement("span");
+        span.textContent = col.text;
+        span.title = col.text;
+        h.appendChild(span);
+      }
       board.appendChild(h);
     });
 
@@ -674,8 +662,9 @@
 
       const rh = document.createElement("div");
       rh.className = "rowh" + (r === 3 || r === 6 ? " split-h" : "");
-      rh.textContent = config.rows[r].text;
       rh.setAttribute("data-row-label", String(r));
+      if (opts.editable) rh.appendChild(makeBoardEdit(config.rows[r].text, "row-" + r, "Строка " + (r + 1), false));
+      else rh.textContent = config.rows[r].text;
       board.appendChild(rh);
 
       for (let c = 0; c < COLS; c++) {
@@ -758,7 +747,8 @@
   }
 
   function renderPreview() {
-    renderBoard(ui.previewBoard, { kind: "preview", showShips: false });
+    const editable = state.wordsMode === "custom" && (state.role === "host" || state.role === "bot");
+    renderBoard(ui.previewBoard, { kind: "preview", showShips: false, editable: editable });
   }
 
   function renderBattle() {
@@ -1987,9 +1977,14 @@
       if (!btn) return;
       setWordsMode(btn.dataset.words);
     });
-    ui.customEditor.addEventListener("input", () => {
-      if (state.wordsMode !== "custom") return;
+    ui.previewBoard.addEventListener("input", (e) => {
+      if (state.wordsMode !== "custom" || !e.target.closest("[data-edit]")) return;
       applyCustomEditor();
+    });
+    ui.previewBoard.addEventListener("focusin", (e) => {
+      const input = e.target.closest("[data-edit]");
+      if (!input) return;
+      input.select();
     });
     $("btnShuffleSubjects").addEventListener("click", () => {
       const n = VOCAB.subjectPairs.length;
