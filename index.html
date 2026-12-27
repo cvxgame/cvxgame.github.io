@@ -9,14 +9,26 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <div class="sea-bg" aria-hidden="true"></div>
 
+  <div class="app-shell">
+    <aside class="sidebar" aria-hidden="true">
+      <div class="side-brand">
+        <span class="brand-mark">⛵</span>
+        <strong>Морской бой</strong>
+        <span>English Battle</span>
+      </div>
+      <p class="side-note">Составьте предложение вслух — и стреляйте!</p>
+      <div class="side-sea"></div>
+    </aside>
+
+    <div class="app-main">
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">⚓</span>
+      <span class="brand-mark" aria-hidden="true">⛵</span>
       <div>
         <h1>Морской бой: English Battle</h1>
         <p class="tagline">Составьте предложение вслух — и стреляйте!</p>
@@ -31,9 +43,16 @@
   <main>
     <!-- ЛОББИ -->
     <section id="screenLobby" class="screen paper" data-testid="screen-lobby">
-      <p class="kicker">Онлайн · 2 игрока</p>
-      <h2>Настройки игры</h2>
-      <p class="lead">Выберите режим грамматики и создайте комнату или подключитесь к учителю. Поле 8×9, формы <b>+</b> / <b>−</b> / <b>?</b>.</p>
+      <div class="hero">
+        <div>
+          <p class="kicker">Онлайн · 2 игрока</p>
+          <h2>Морской бой</h2>
+          <p class="hero-lead">Грамматика вслух, потом выстрел. Поле 8×9, формы + / − / ?.</p>
+        </div>
+      </div>
+      <p class="kicker lobby-kicker">Настройки игры</p>
+      <h2 class="lobby-title">Выберите режим</h2>
+      <p class="lead">Создайте комнату или подключитесь к учителю. Перед выстрелом составьте предложение вслух.</p>
 
       <div class="mode-grid" role="radiogroup" aria-label="Режим грамматики">
         <label class="mode-card">
@@ -194,6 +213,8 @@
       </div>
     </section>
   </main>
+    </div>
+  </div>
 
   <div class="overlay" id="winOverlay" hidden data-testid="win-overlay">
     <div class="overlay-card paper">
