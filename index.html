@@ -9,21 +9,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <div class="sea-bg" aria-hidden="true"></div>
 
   <div class="app-shell">
-    <aside class="sidebar" aria-hidden="true">
-      <div class="side-brand">
-        <span class="brand-mark">⛵</span>
-        <strong>Морской бой</strong>
-        <span>English Battle</span>
-      </div>
-      <p class="side-note">Составьте предложение вслух — и стреляйте!</p>
-    </aside>
-
     <div class="app-main">
   <header class="topbar">
     <div class="brand">
@@ -81,6 +72,15 @@
       </div>
       <button type="button" id="btnShowJoin" data-testid="show-join" hidden>Подключиться</button>
 
+      <section class="saves-panel" id="savesPanel" data-testid="saves-panel">
+        <h3>Сохранённые игры</h3>
+        <p class="hint">У каждого ученика своё сохранение. Его можно продолжить в этом браузере или скачать файлом.</p>
+        <div id="saveList" class="save-list" data-testid="save-list"></div>
+        <label class="file-load">Загрузить файл сохранения
+          <input type="file" id="saveFile" accept="application/json,.json" data-testid="save-file" />
+        </label>
+      </section>
+
       <p class="error-banner" id="lobbyError" data-testid="lobby-error" hidden></p>
 
       <details class="rules">
@@ -88,7 +88,8 @@
         <ul>
           <li>Поле 8 столбцов и 9 строк. Красная линия делит подлежащие (или конструкции).</li>
           <li>Верхние 3 строки — утверждение <b>+</b>, средние — отрицание <b>−</b>, нижние — вопрос <b>?</b>.</li>
-          <li>Флот: 1 корабль на 3 клетки, 3 корабля на 2 клетки и 4 корабля на 1 клетку. Корабли не должны касаться даже углами.</li>
+          <li>Флот: 3 корабля на 3 клетки, 4 корабля на 2 клетки и 5 кораблей на 1 клетку. Корабли не должны касаться даже углами.</li>
+          <li>Когда корабль потоплен, точки вокруг него ставятся сами, даже по углам.</li>
           <li>Перед выстрелом выберите клетку, посмотрите подсказку, скажите предложение вслух и нажмите «Выстрелить!».</li>
           <li>Попадание даёт ещё один ход. Побеждает тот, кто первым потопит все корабли соперника.</li>
         </ul>
@@ -120,7 +121,34 @@
 
       <p class="wait-line" id="waitLine" data-testid="wait-line">Ждём ученика…</p>
 
+      <div id="setupStudentSlot">
+        <div class="field student-field" id="studentField">
+          <label for="studentName">Имя ученика</label>
+          <input id="studentName" data-testid="student-name" maxlength="32" placeholder="Например, Маша" autocomplete="off" />
+          <span class="hint">Сохранение запишется отдельно для этого имени.</span>
+        </div>
+      </div>
+
       <div class="setup-controls" id="setupControls">
+        <div class="setup-tabs" id="setupTabs" role="tablist" aria-label="Слова на поле">
+          <button type="button" class="tab active" data-words="random" data-testid="tab-random">Случайные слова</button>
+          <button type="button" class="tab" data-words="custom" data-testid="tab-custom">Свои слова</button>
+        </div>
+        <p class="hint" id="customWordsHint" hidden>Впишите слова в клетки поля. Подсказка перед выстрелом соберётся из вашего текста. Формы +, − и ? остаются на своих строках.</p>
+        <div class="custom-editor" id="customEditor" hidden data-testid="custom-editor">
+          <div class="custom-heads">
+            <label>Слева
+              <input id="customLeftLabel" data-testid="custom-left" maxlength="32" />
+            </label>
+            <label>Справа
+              <input id="customRightLabel" data-testid="custom-right" maxlength="32" />
+            </label>
+          </div>
+          <p class="custom-caption">Столбцы</p>
+          <div class="custom-grid cols" id="customCols"></div>
+          <p class="custom-caption">Строки</p>
+          <div class="custom-grid rows" id="customRows"></div>
+        </div>
         <div class="field" id="subjectField">
           <label for="subjectPair">Подлежащие (слева / справа)</label>
           <select id="subjectPair" data-testid="subject-pair"></select>
@@ -154,8 +182,11 @@
           <button type="button" class="btn btn-secondary" id="btnRandom" data-testid="random-place">Расставить случайно</button>
           <button type="button" class="btn btn-ghost" id="btnClear" data-testid="clear-ships">Очистить</button>
           <button type="button" class="btn btn-primary" id="btnReady" data-testid="ready" disabled>Готов!</button>
+          <button type="button" class="btn btn-secondary" id="btnSavePlace" data-testid="save-place">Сохранить игру</button>
+          <button type="button" class="btn btn-ghost" id="btnSavePlaceFile" data-testid="save-place-file">Скачать файл</button>
         </div>
       </div>
+      <div class="paper student-save-bar" id="placeStudentSlot"></div>
 
       <div class="paper place-board-card">
         <div class="fleet-list" id="fleetList" data-testid="fleet-list"></div>
@@ -185,6 +216,11 @@
       <div class="battle-meta paper">
         <div class="turn-pill" id="turnPill" data-testid="turn-pill">Ваш ход</div>
         <div class="last-shot" id="lastShot" data-testid="last-shot">Ходов пока нет</div>
+        <div class="save-actions">
+          <div id="battleStudentSlot"></div>
+          <button type="button" class="btn btn-secondary" id="btnSaveGame" data-testid="save-game">Сохранить игру</button>
+          <button type="button" class="btn btn-ghost" id="btnSaveGameFile" data-testid="save-game-file">Скачать файл</button>
+        </div>
         <div class="board-tabs" id="boardTabs">
           <button type="button" class="tab active" data-tab="enemy">Поле соперника</button>
           <button type="button" class="tab" data-tab="mine">Моё поле</button>
@@ -243,6 +279,6 @@
     }
   </script>
   <script src="vocab.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

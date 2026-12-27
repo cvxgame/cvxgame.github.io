@@ -6,19 +6,23 @@
   const FORMS = ["+", "+", "+", "−", "−", "−", "?", "?", "?"];
   const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const FLEET_SPEC = [
-    { id: "s3", size: 3, name: "Крейсер" },
+    { id: "s3a", size: 3, name: "Крейсер" },
+    { id: "s3b", size: 3, name: "Крейсер" },
+    { id: "s3c", size: 3, name: "Крейсер" },
     { id: "s2a", size: 2, name: "Эсминец" },
     { id: "s2b", size: 2, name: "Эсминец" },
     { id: "s2c", size: 2, name: "Эсминец" },
+    { id: "s2d", size: 2, name: "Эсминец" },
     { id: "s1a", size: 1, name: "Катер" },
     { id: "s1b", size: 1, name: "Катер" },
     { id: "s1c", size: 1, name: "Катер" },
-    { id: "s1d", size: 1, name: "Катер" }
+    { id: "s1d", size: 1, name: "Катер" },
+    { id: "s1e", size: 1, name: "Катер" }
   ];
   const FLEET_TYPES = [
-    { size: 3, name: "Крейсер", limit: 1 },
-    { size: 2, name: "Эсминец", limit: 3 },
-    { size: 1, name: "Катер", limit: 4 }
+    { size: 3, name: "Крейсер", limit: 3 },
+    { size: 2, name: "Эсминец", limit: 4 },
+    { size: 1, name: "Катер", limit: 5 }
   ];
   const MQTT_BROKERS = [
     "wss://broker.emqx.io:8084/mqtt",
@@ -40,6 +44,10 @@
     statusText: $("statusText"),
     roomPanel: $("roomPanel"),
     roomCode: $("roomCode"),
+    studentField: $("studentField"),
+    studentName: $("studentName"),
+    saveList: $("saveList"),
+    saveFile: $("saveFile"),
     inviteLink: $("inviteLink"),
     waitLine: $("waitLine"),
     setupTitle: $("setupTitle"),
@@ -51,6 +59,13 @@
     customLeft: $("customLeft"),
     customRight: $("customRight"),
     previewBoard: $("previewBoard"),
+    setupTabs: $("setupTabs"),
+    customEditor: $("customEditor"),
+    customLeftLabel: $("customLeftLabel"),
+    customRightLabel: $("customRightLabel"),
+    customCols: $("customCols"),
+    customRows: $("customRows"),
+    customWordsHint: $("customWordsHint"),
     fleetList: $("fleetList"),
     orientLabel: $("orientLabel"),
     placeBoard: $("placeBoard"),
@@ -112,8 +127,15 @@
     botTimer: null,
     retryCount: 0,
     intentionalClose: false,
-    pendingJoin: ""
+    pendingJoin: "",
+    wordsMode: "random",
+    configSyncTimer: null,
+    studentName: "",
+    theirShips: null,
+    pendingRestore: null
   };
+
+  const SAVE_KEY = "gbs-saves-v1";
 
   function emptyGrid() {
     return Array.from({ length: ROWS }, () => Array(COLS).fill(""));
@@ -154,12 +176,28 @@
     ui.statusText.textContent = text;
   }
 
+  function mountStudentField() {
+    const field = ui.studentField;
+    if (!field) return;
+    const slot = state.screen === "place"
+      ? $("placeStudentSlot")
+      : state.screen === "battle"
+        ? $("battleStudentSlot")
+        : $("setupStudentSlot");
+    if (slot && field.parentElement !== slot) slot.appendChild(field);
+    const guest = state.role === "guest";
+    field.hidden = guest || state.screen === "lobby";
+    const placeSlot = $("placeStudentSlot");
+    if (placeSlot) placeSlot.hidden = guest || state.screen !== "place";
+  }
+
   function showScreen(name) {
     state.screen = name;
     ui.lobby.hidden = name !== "lobby";
     ui.setup.hidden = name !== "setup";
     ui.place.hidden = name !== "place";
     ui.battle.hidden = name !== "battle";
+    mountStudentField();
   }
 
   function selectedMode() {
@@ -265,6 +303,7 @@
       const nouns = pick(VOCAB.nouns, 9);
       return {
         mode: "quantifiers",
+        custom: false,
         title: "(a) little, (a) few, some, many, much",
         leftLabel: "there is / there are",
         rightLabel: "he has got",
@@ -277,6 +316,7 @@
     const verbs = pick(VOCAB.verbs, 8);
     return {
       mode: "tenses",
+      custom: false,
       title: "Pr. S, Pr. Cont.",
       leftLabel: subjects.left,
       rightLabel: subjects.right,
@@ -284,6 +324,128 @@
       rows: pickSectorMarkers(),
       subjects
     };
+  }
+
+  function cleanWord(value) {
+    return String(value || "").replace(/\s+/g, " ").trim();
+  }
+
+  function customConfigFromEditor() {
+    const base = state.config || generateConfig(state.mode || selectedMode());
+    const left = cleanWord(ui.customLeftLabel.value);
+    const right = cleanWord(ui.customRightLabel.value);
+    const columns = [];
+    const rows = [];
+    ui.customCols.querySelectorAll("input").forEach((input) => {
+      columns.push({ text: cleanWord(input.value) });
+    });
+    ui.customRows.querySelectorAll("input").forEach((input, r) => {
+      const prev = (base.rows && base.rows[r]) || {};
+      rows.push(Object.assign({}, prev, { text: cleanWord(input.value) }));
+    });
+    return {
+      mode: base.mode,
+      custom: true,
+      title: base.title,
+      leftLabel: left,
+      rightLabel: right,
+      columns,
+      rows,
+      subjects: {
+        left,
+        right,
+        leftNumber: base.mode === "quantifiers" ? "na" : "sg",
+        rightNumber: base.mode === "quantifiers" ? "na" : "pl"
+      }
+    };
+  }
+
+  function customConfigError(config) {
+    if (!config) return "Сначала впишите слова.";
+    if (!config.leftLabel || !config.rightLabel) return "Впишите подписи слева и справа.";
+    if (!config.columns || config.columns.length !== COLS || config.columns.some((c) => !c.text)) {
+      return "Впишите слово в каждый из 8 столбцов.";
+    }
+    if (!config.rows || config.rows.length !== ROWS || config.rows.some((r) => !r.text)) {
+      return "Впишите слово в каждую из 9 строк.";
+    }
+    return "";
+  }
+
+  function fillCustomEditor(config) {
+    if (!config) return;
+    ui.customLeftLabel.value = config.leftLabel || "";
+    ui.customRightLabel.value = config.rightLabel || "";
+    ui.customCols.innerHTML = "";
+    ui.customRows.innerHTML = "";
+    (config.columns || []).forEach((col, c) => {
+      const label = document.createElement("label");
+      label.className = "custom-slot";
+      label.innerHTML = "<span>Столбец " + (c + 1) + "</span>";
+      const input = document.createElement("input");
+      input.maxLength = 32;
+      input.value = col.text || "";
+      input.dataset.testid = "custom-col-" + c;
+      input.setAttribute("aria-label", "Столбец " + (c + 1));
+      label.appendChild(input);
+      ui.customCols.appendChild(label);
+    });
+    (config.rows || []).forEach((row, r) => {
+      const label = document.createElement("label");
+      label.className = "custom-slot";
+      label.innerHTML = "<span>" + formSymbol(r) + " · строка " + (r + 1) + "</span>";
+      const input = document.createElement("input");
+      input.maxLength = 32;
+      input.value = row.text || "";
+      input.dataset.testid = "custom-row-" + r;
+      input.setAttribute("aria-label", "Строка " + (r + 1));
+      label.appendChild(input);
+      ui.customRows.appendChild(label);
+    });
+  }
+
+  function applyCustomEditor() {
+    state.config = customConfigFromEditor();
+    state.mode = state.config.mode;
+    renderPreview();
+    scheduleConfigSync();
+  }
+
+  function scheduleConfigSync() {
+    if (state.role !== "host" || !state.connected) return;
+    clearTimeout(state.configSyncTimer);
+    state.configSyncTimer = setTimeout(() => {
+      if (state.role === "host" && state.connected && state.config) {
+        send({ type: "config", config: state.config });
+      }
+    }, 280);
+  }
+
+  function setWordsMode(mode) {
+    state.wordsMode = mode === "custom" ? "custom" : "random";
+    const custom = state.wordsMode === "custom";
+    if (ui.setupTabs) {
+      ui.setupTabs.querySelectorAll("[data-words]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.words === state.wordsMode);
+      });
+    }
+    if (ui.customEditor) ui.customEditor.hidden = !custom;
+    if (ui.customWordsHint) ui.customWordsHint.hidden = !custom;
+    if (ui.subjectField) ui.subjectField.hidden = custom || state.mode !== "tenses";
+    const shuffle = $("btnShuffle");
+    if (shuffle) shuffle.hidden = custom;
+    if (custom) {
+      if (!state.config) state.config = generateConfig(state.mode || selectedMode());
+      fillCustomEditor(state.config);
+      state.config = customConfigFromEditor();
+      renderPreview();
+    } else if (state.config && state.config.custom) {
+      state.config = generateConfig(state.mode || selectedMode());
+      renderPreview();
+      scheduleConfigSync();
+    } else {
+      renderPreview();
+    }
   }
 
   function cellPrompt(config, r, c) {
@@ -590,6 +752,9 @@
     renderFleetList();
     renderBoard(ui.placeBoard, { kind: "place", showShips: true, interactive: true });
     ui.placeWait.hidden = !state.iAmReady;
+    const guest = state.role === "guest";
+    $("btnSavePlace").hidden = guest;
+    $("btnSavePlaceFile").hidden = guest;
   }
 
   function renderPreview() {
@@ -609,6 +774,9 @@
     });
     ui.turnPill.textContent = state.gameOver ? "Игра окончена" : state.myTurn ? "Ваш ход" : "Ход соперника";
     ui.turnPill.classList.toggle("wait", !state.myTurn && !state.gameOver);
+    const guest = state.role === "guest";
+    $("btnSaveGame").hidden = guest;
+    $("btnSaveGameFile").hidden = guest;
     updatePrompt();
     renderLog();
   }
@@ -709,12 +877,335 @@
       }
       showScreen("battle");
       renderBattle();
+      autosaveGame();
     }
   }
 
+  function readSaves() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeSaves(list) {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(list));
+  }
+
+  function studentKey(name) {
+    return cleanWord(name).toLocaleLowerCase("ru");
+  }
+
+  function currentStudentName() {
+    const typed = ui.studentName ? cleanWord(ui.studentName.value) : "";
+    return typed || cleanWord(state.studentName);
+  }
+
+  function cloneShips(ships) {
+    return (ships || []).map((ship) => ({
+      id: ship.id,
+      size: ship.size,
+      hits: ship.hits || 0,
+      cells: ship.cells.map((cell) => ({ r: cell.r, c: cell.c }))
+    }));
+  }
+
+  function validSave(save) {
+    return !!(save && save.v === 1 && cleanWord(save.studentName) && save.config && save.myShips);
+  }
+
+  function buildSave() {
+    const name = currentStudentName();
+    if (!name) return null;
+    if (state.role !== "host" && state.role !== "bot") return null;
+    if (state.screen !== "place" && state.screen !== "battle") return null;
+    const theirShips = state.role === "bot" ? state._botShips : state.theirShips;
+    return {
+      v: 1,
+      studentName: name,
+      savedAt: Date.now(),
+      role: state.role,
+      mode: state.mode,
+      config: state.config,
+      screen: state.screen,
+      myShips: cloneShips(state.myShips),
+      theirShips: theirShips ? cloneShips(theirShips) : null,
+      enemyShots: cloneGrid(state.enemyShots),
+      incoming: cloneGrid(state.incoming),
+      iAmReady: !!state.iAmReady,
+      theyAreReady: !!state.theyAreReady,
+      myTurn: !!state.myTurn,
+      gameOver: !!state.gameOver,
+      winner: state.winner,
+      log: state.log.slice(),
+      lastShot: ui.lastShot ? ui.lastShot.textContent : ""
+    };
+  }
+
+  function storeSave(save) {
+    if (!validSave(save)) return false;
+    const key = studentKey(save.studentName);
+    const list = readSaves().filter((item) => studentKey(item.studentName) !== key);
+    list.unshift(save);
+    writeSaves(list);
+    renderSaveList();
+    return true;
+  }
+
+  function autosaveGame() {
+    const save = buildSave();
+    if (save) storeSave(save);
+  }
+
+  function saveGameNow(download) {
+    if (state.role === "guest") {
+      toast("Сохранение делает учитель");
+      return;
+    }
+    const name = currentStudentName();
+    if (!name) {
+      toast("Сначала впишите имя ученика");
+      if (ui.studentName) ui.studentName.focus();
+      return;
+    }
+    state.studentName = name;
+    if (ui.studentName) ui.studentName.value = name;
+    const save = buildSave();
+    if (!save || !storeSave(save)) {
+      toast("Сейчас сохранять нечего");
+      return;
+    }
+    if (download) downloadSave(save);
+    else toast("Игра ученика " + name + " сохранена");
+  }
+
+  function downloadSave(save) {
+    const blob = new Blob([JSON.stringify(save, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safe = cleanWord(save.studentName).replace(/[^\wа-яА-ЯёЁ-]+/g, "-") || "uchenik";
+    link.href = url;
+    link.download = "morskoy-boy-" + safe + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function formatSaveTime(ts) {
+    try {
+      return new Date(ts).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function renderSaveList() {
+    if (!ui.saveList) return;
+    const list = readSaves().filter(validSave);
+    ui.saveList.innerHTML = "";
+    if (!list.length) {
+      const empty = document.createElement("p");
+      empty.className = "hint";
+      empty.textContent = "Пока нет сохранений.";
+      ui.saveList.appendChild(empty);
+      return;
+    }
+    list.forEach((save) => {
+      const card = document.createElement("div");
+      card.className = "save-card";
+      card.dataset.testid = "save-card";
+      const info = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = save.studentName;
+      const meta = document.createElement("span");
+      const stage = save.gameOver ? "партия окончена" : save.screen === "battle" ? "идёт бой" : "расстановка";
+      meta.textContent = stage + " · " + formatSaveTime(save.savedAt);
+      info.appendChild(title);
+      info.appendChild(meta);
+      const actions = document.createElement("div");
+      actions.className = "save-card-actions";
+      const cont = document.createElement("button");
+      cont.type = "button";
+      cont.className = "btn btn-primary btn-small";
+      cont.textContent = "Продолжить";
+      cont.dataset.testid = "continue-save";
+      cont.addEventListener("click", () => continueSave(save));
+      const file = document.createElement("button");
+      file.type = "button";
+      file.className = "btn btn-secondary btn-small";
+      file.textContent = "Скачать";
+      file.addEventListener("click", () => downloadSave(save));
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn btn-ghost btn-small";
+      del.textContent = "Удалить";
+      del.addEventListener("click", () => {
+        writeSaves(readSaves().filter((item) => studentKey(item.studentName) !== studentKey(save.studentName)));
+        renderSaveList();
+      });
+      actions.appendChild(cont);
+      actions.appendChild(file);
+      actions.appendChild(del);
+      card.appendChild(info);
+      card.appendChild(actions);
+      ui.saveList.appendChild(card);
+    });
+  }
+
+  function applyHostSave(save) {
+    state.config = save.config;
+    state.mode = save.config.mode;
+    state.wordsMode = save.config.custom ? "custom" : "random";
+    state.studentName = save.studentName;
+    if (ui.studentName) ui.studentName.value = save.studentName;
+    state.myShips = cloneShips(save.myShips);
+    state.myGrid = rebuildGridFromShips(state.myShips);
+    state.theirShips = save.theirShips ? cloneShips(save.theirShips) : null;
+    state.enemyShots = cloneGrid(save.enemyShots || emptyGrid());
+    state.incoming = cloneGrid(save.incoming || emptyGrid());
+    state.iAmReady = !!save.iAmReady;
+    state.theyAreReady = !!save.theyAreReady;
+    state.myTurn = !!save.myTurn;
+    state.gameOver = !!save.gameOver;
+    state.winner = save.winner || null;
+    state.log = (save.log || []).slice();
+    state.selectedShot = null;
+    state.hoverShot = null;
+    if (save.role === "bot" && state.theirShips) {
+      state._botShips = cloneShips(state.theirShips);
+      state._botGrid = rebuildGridFromShips(state._botShips);
+    }
+    if (ui.lastShot) ui.lastShot.textContent = save.lastShot || "Игра продолжена";
+  }
+
+  function restoreGuest(msg) {
+    state.config = msg.config;
+    state.mode = msg.config.mode;
+    state.wordsMode = msg.config.custom ? "custom" : "random";
+    state.myShips = cloneShips(msg.ships || []);
+    state.myGrid = rebuildGridFromShips(state.myShips);
+    state.enemyShots = cloneGrid(msg.enemyShots || emptyGrid());
+    state.incoming = cloneGrid(msg.incoming || emptyGrid());
+    state.iAmReady = !!msg.iAmReady;
+    state.theyAreReady = true;
+    state.myTurn = !!msg.myTurn;
+    state.gameOver = !!msg.gameOver;
+    state.winner = null;
+    state.log = ["Игра продолжена с сохранения учителя"];
+    state.selectedShot = null;
+    ui.winOverlay.hidden = !state.gameOver;
+    if (state.gameOver) {
+      ui.winTitle.textContent = msg.hostWon ? "Поражение" : "Победа!";
+      ui.winText.textContent = "Партия была сохранена уже законченной.";
+    }
+    if (msg.screen === "battle" || state.iAmReady) {
+      showScreen("battle");
+      renderBattle();
+    } else {
+      showScreen("place");
+      renderPlace();
+    }
+    toast("Игра продолжена");
+    send({ type: "restored" });
+  }
+
+  function sendRestore() {
+    const save = state.pendingRestore;
+    if (!save || state.role !== "host") return;
+    send({
+      type: "restore",
+      config: save.config,
+      ships: save.theirShips || [],
+      enemyShots: save.incoming,
+      incoming: save.enemyShots,
+      iAmReady: !!save.theyAreReady,
+      myTurn: save.screen === "battle" ? !save.myTurn : false,
+      gameOver: !!save.gameOver,
+      hostWon: save.winner === "me",
+      screen: save.screen,
+      studentName: save.studentName
+    });
+  }
+
+  function continueSave(save) {
+    if (!validSave(save)) {
+      toast("Это сохранение не открывается");
+      return;
+    }
+    storeSave(save);
+    destroyPeer();
+    state.pendingRestore = save;
+    state.studentName = save.studentName;
+    state.theirShips = save.theirShips ? cloneShips(save.theirShips) : null;
+    if (save.role === "bot") {
+      state.role = "bot";
+      applyHostSave(save);
+      ui.connStatus.hidden = true;
+      if (save.screen === "battle" && save.iAmReady) {
+        showScreen("battle");
+        renderBattle();
+        if (state.gameOver) finishGame(save.winner === "me");
+        else if (!state.myTurn) scheduleBot();
+      } else {
+        showScreen("place");
+        renderPlace();
+      }
+      toast("Продолжаем игру: " + save.studentName);
+      return;
+    }
+    const code = makeRoomCode();
+    state.roomCode = code;
+    state.role = "host";
+    state.config = save.config;
+    state.mode = save.config.mode;
+    ui.roomPanel.hidden = false;
+    ui.setupControls.hidden = true;
+    ui.studentField.hidden = false;
+    ui.studentName.value = save.studentName;
+    ui.setupTitle.textContent = "Продолжаем игру";
+    ui.setupLead.textContent = "Отправьте ученику новую ссылку. Партия " + save.studentName + " продолжится с сохранённого места.";
+    ui.waitLine.textContent = "Ждём ученика, чтобы продолжить сохранение…";
+    showScreen("setup");
+    history.replaceState({}, "", inviteUrl(code));
+    state.sessionId = makeSessionId();
+    state.seenMids = {};
+    startHostNet(code, false);
+  }
+
+  function finishHostRestore() {
+    const save = state.pendingRestore;
+    if (!save) return;
+    applyHostSave(save);
+    state.pendingRestore = null;
+    if (save.screen === "battle" && save.iAmReady && save.theyAreReady && save.theirShips) {
+      showScreen("battle");
+      renderBattle();
+      if (state.gameOver) finishGame(save.winner === "me");
+    } else {
+      showScreen("place");
+      renderPlace();
+    }
+    toast("Ученик на месте, игра продолжена");
+  }
+
   function markSunk(grid, cells) {
+    const ship = {};
     cells.forEach((cell) => {
       grid[cell.r][cell.c] = "sunk";
+      ship[cell.r + "," + cell.c] = true;
+    });
+    cells.forEach((cell) => {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const r = cell.r + dr;
+          const c = cell.c + dc;
+          if (!inBounds(r, c) || ship[r + "," + c]) continue;
+          if (!grid[r][c]) grid[r][c] = "miss";
+        }
+      }
     });
   }
 
@@ -770,10 +1261,12 @@
     if (outcome.gameOver) {
       finishGame(true);
       if (state.role !== "bot") send({ type: "gameOver", winner: "shooter" });
+      autosaveGame();
       return;
     }
     state.myTurn = outcome.result !== "miss";
     renderBattle();
+    autosaveGame();
     if (state.role === "bot" && !state.myTurn && !state.gameOver) scheduleBot();
   }
 
@@ -797,10 +1290,12 @@
     }
     if (outcome.gameOver) {
       finishGame(false);
+      autosaveGame();
       return outcome;
     }
     state.myTurn = outcome.result === "miss";
     if (state.screen === "battle") renderBattle();
+    autosaveGame();
     return outcome;
   }
 
@@ -930,8 +1425,11 @@
     ui.netOverlay.hidden = true;
     setStatus("ok", "Соперник на связи");
     if (state.role === "host") {
-      ui.waitLine.textContent = "Ученик подключился. Можно начинать.";
-      if (first) send({ type: "config", config: state.config, roleHint: "guest" });
+      ui.waitLine.textContent = state.pendingRestore
+        ? "Ученик подключился. Возвращаем сохранённую игру."
+        : "Ученик подключился. Можно начинать.";
+      if (state.pendingRestore) sendRestore();
+      else if (first) send({ type: "config", config: state.config, roleHint: "guest" });
     }
     if (state.role === "guest" && first) {
       send({ type: "hello" });
@@ -1116,33 +1614,59 @@
     switch (msg.type) {
       case "hello":
         if (state.role === "host") {
-          send({ type: "config", config: state.config });
-          if (state.screen === "place" || state.screen === "battle") {
-            send({ type: "phase", screen: state.screen, iAmReady: state.iAmReady });
+          if (state.pendingRestore) {
+            sendRestore();
+          } else {
+            send({ type: "config", config: state.config });
+            if (state.screen === "place" || state.screen === "battle") {
+              send({ type: "phase", screen: state.screen, iAmReady: state.iAmReady });
+            }
           }
         }
+        break;
+      case "restore":
+        if (state.role === "guest") restoreGuest(msg);
+        break;
+      case "restored":
+        if (state.role === "host" && state.pendingRestore) finishHostRestore();
         break;
       case "config":
         state.config = msg.config;
         state.mode = msg.config.mode;
+        state.wordsMode = msg.config.custom ? "custom" : "random";
         if (state.role === "guest") {
-          ui.setupTitle.textContent = "Вы в комнате учителя";
-          ui.setupLead.textContent = "Поле уже собрано. Дождитесь начала или переходите к расстановке, когда учитель откроет её.";
-          ui.roomPanel.hidden = true;
-          ui.setupControls.hidden = true;
-          ui.waitLine.textContent = "Слова получены. Ждём, когда учитель начнёт расстановку.";
-          showScreen("setup");
-          renderPreview();
+          if (state.screen === "place") {
+            renderPlace();
+          } else if (state.screen === "battle") {
+            renderBattle();
+          } else {
+            ui.setupTitle.textContent = "Вы в комнате учителя";
+            ui.setupLead.textContent = "Поле уже собрано. Дождитесь начала или переходите к расстановке, когда учитель откроет её.";
+            ui.roomPanel.hidden = true;
+            ui.setupControls.hidden = true;
+            ui.studentField.hidden = true;
+            ui.waitLine.textContent = "Слова получены. Ждём, когда учитель начнёт расстановку.";
+            showScreen("setup");
+            renderPreview();
+          }
         }
         break;
       case "startPlace":
         state.config = msg.config || state.config;
-        startPlacement();
+        if (state.config) state.wordsMode = state.config.custom ? "custom" : "random";
+        if (state.screen === "place" || state.screen === "battle") {
+          if (state.screen === "place") renderPlace();
+          else renderBattle();
+        } else {
+          startPlacement();
+        }
         break;
       case "ready":
         state.theyAreReady = true;
+        if (msg.ships) state.theirShips = cloneShips(msg.ships);
         if (state.iAmReady) maybeStartBattle();
         else toast("Соперник уже расставил корабли");
+        autosaveGame();
         break;
       case "battleStart":
         state.theyAreReady = true;
@@ -1167,9 +1691,10 @@
       case "newGame":
         state.config = msg.config;
         state.mode = msg.config.mode;
+        state.wordsMode = msg.config.custom ? "custom" : "random";
         if (state.role === "guest") {
           startPlacement();
-          toast("Новая игра: новые слова");
+          toast(state.config && state.config.custom ? "Новая игра: те же свои слова" : "Новая игра: новые слова");
         }
         break;
       case "phase":
@@ -1190,7 +1715,11 @@
     ui.subjectField.hidden = state.mode !== "tenses";
     ui.setupTitle.textContent = "Комната создана";
     ui.setupLead.textContent = "Отправьте ученику код или ссылку.";
+    ui.studentField.hidden = false;
+    state.pendingRestore = null;
+    state.theirShips = null;
     showScreen("setup");
+    setWordsMode("random");
     renderPreview();
     state.sessionId = makeSessionId();
     state.seenMids = {};
@@ -1244,13 +1773,25 @@
     ui.setupControls.hidden = false;
     ui.subjectField.hidden = state.mode !== "tenses";
     ui.setupTitle.textContent = "Тренировка с ботом";
-    ui.setupLead.textContent = "Можно перемешать слова и начать расстановку.";
+    ui.setupLead.textContent = "Можно перемешать слова или вписать свои, затем начать расстановку.";
     ui.waitLine.textContent = "Бот готов. Нажмите «К расстановке кораблей».";
+    ui.studentField.hidden = false;
+    state.pendingRestore = null;
+    state.theirShips = null;
     showScreen("setup");
+    setWordsMode("random");
     renderPreview();
   }
 
   function goPlaceFromSetup() {
+    if (state.wordsMode === "custom") {
+      applyCustomEditor();
+      const problem = customConfigError(state.config);
+      if (problem) {
+        toast(problem);
+        return;
+      }
+    }
     if (state.role === "host") {
       if (!state.connected) {
         toast("Сначала дождитесь ученика");
@@ -1260,12 +1801,15 @@
     }
     if (state.role === "bot") setupBotFleet();
     startPlacement();
+    autosaveGame();
   }
 
   function newGame() {
     if (state.role === "guest") return;
     state.mode = state.config ? state.config.mode : selectedMode();
-    state.config = generateConfig(state.mode);
+    if (!(state.config && state.config.custom)) {
+      state.config = generateConfig(state.mode);
+    }
     if (state.role === "bot") setupBotFleet();
     if (state.role === "host") send({ type: "newGame", config: state.config });
     startPlacement();
@@ -1277,6 +1821,11 @@
     destroyPeer();
     state.role = null;
     state.config = null;
+    state.wordsMode = "random";
+    state.pendingRestore = null;
+    state.theirShips = null;
+    clearTimeout(state.configSyncTimer);
+    renderSaveList();
     ui.connStatus.hidden = true;
     ui.winOverlay.hidden = true;
     ui.netOverlay.hidden = true;
@@ -1427,10 +1976,20 @@
     $("btnLeaveSetup").addEventListener("click", backToMenu);
     $("btnShuffle").addEventListener("click", () => {
       state.mode = state.config ? state.config.mode : selectedMode();
+      state.wordsMode = "random";
       state.config = generateConfig(state.mode);
       renderPreview();
       if (state.role === "host" && state.connected) send({ type: "config", config: state.config });
       toast("Новые слова на поле");
+    });
+    ui.setupTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-words]");
+      if (!btn) return;
+      setWordsMode(btn.dataset.words);
+    });
+    ui.customEditor.addEventListener("input", () => {
+      if (state.wordsMode !== "custom") return;
+      applyCustomEditor();
     });
     $("btnShuffleSubjects").addEventListener("click", () => {
       const n = VOCAB.subjectPairs.length;
@@ -1440,6 +1999,7 @@
     });
     ui.subjectPair.addEventListener("change", () => {
       ui.customSubjects.hidden = ui.subjectPair.value !== "custom";
+      if (state.wordsMode === "custom") return;
       if (state.config && state.config.mode === "tenses") {
         state.config = generateConfig("tenses");
         renderPreview();
@@ -1458,6 +2018,7 @@
       if (state.iAmReady) return;
       if (!randomPlace()) toast("Не удалось расставить, попробуйте ещё раз");
       renderPlace();
+      autosaveGame();
     });
     $("btnClear").addEventListener("click", () => {
       if (state.iAmReady) return;
@@ -1466,6 +2027,34 @@
       state.selectedShipId = FLEET_SPEC[0].id;
       state.selectedSize = 3;
       renderPlace();
+    });
+    $("btnSavePlace").addEventListener("click", () => saveGameNow(false));
+    $("btnSaveGame").addEventListener("click", () => saveGameNow(false));
+    $("btnSavePlaceFile").addEventListener("click", () => saveGameNow(true));
+    $("btnSaveGameFile").addEventListener("click", () => saveGameNow(true));
+    ui.studentName.addEventListener("input", () => {
+      state.studentName = cleanWord(ui.studentName.value);
+    });
+    ui.studentName.addEventListener("change", () => {
+      state.studentName = cleanWord(ui.studentName.value);
+      ui.studentName.value = state.studentName;
+      autosaveGame();
+    });
+    ui.saveFile.addEventListener("change", () => {
+      const file = ui.saveFile.files && ui.saveFile.files[0];
+      ui.saveFile.value = "";
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const save = JSON.parse(String(reader.result || ""));
+          if (!validSave(save) || !storeSave(save)) throw new Error("bad save");
+          toast("Файл ученика " + save.studentName + " загружен");
+        } catch (e) {
+          toast("Этот файл не похож на сохранение игры");
+        }
+      };
+      reader.readAsText(file);
     });
     $("btnReady").addEventListener("click", () => {
       if (!allShipsPlaced() || state.iAmReady) return;
@@ -1477,8 +2066,9 @@
         state.theyAreReady = true;
         maybeStartBattle();
       } else {
-        send({ type: "ready" });
+        send({ type: "ready", ships: cloneShips(state.myShips) });
         maybeStartBattle();
+        autosaveGame();
       }
     });
 
@@ -1538,6 +2128,7 @@
     }
     bind();
     showScreen("lobby");
+    renderSaveList();
     bootFromUrl();
   }
 
