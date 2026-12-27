@@ -54,7 +54,9 @@ body {
   height: 100vh;
   padding: 22px 16px;
   border-right: 1px solid rgba(150, 184, 240, 0.12);
-  background: rgba(6, 14, 28, 0.72);
+  background:
+    linear-gradient(180deg, rgba(4, 12, 28, 0.62) 0%, rgba(4, 12, 28, 0.28) 42%, rgba(4, 12, 28, 0.18) 100%),
+    url("img/night-sea-sidebar.jpg") center / cover no-repeat;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -77,13 +79,13 @@ body {
 }
 .side-sea {
   margin-top: auto;
-  height: 148px;
+  height: 168px;
   border-radius: 18px;
-  border: 1px solid rgba(150, 184, 240, 0.16);
+  border: 1px solid rgba(180, 210, 255, 0.22);
   background:
-    radial-gradient(circle at 70% 28%, #f4efe2 0 10px, transparent 11px),
-    linear-gradient(180deg, #16325c 0%, #0d2244 42%, #0a1a33 43%, #123056 100%);
-  box-shadow: inset 0 -28px 40px rgba(80, 140, 220, 0.18);
+    linear-gradient(180deg, rgba(6, 16, 36, 0.08), rgba(6, 16, 36, 0.18)),
+    url("img/night-sea-banner.jpg") 78% 62% / cover no-repeat;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
 }
 .app-main { min-width: 0; }
 
@@ -139,18 +141,17 @@ main { padding: 8px 18px 48px; }
   text-align: left;
 }
 .hero {
-  min-height: 168px;
+  min-height: 188px;
   margin: -6px -6px 18px;
   padding: 22px 22px 18px;
   border-radius: 18px;
   display: flex;
   align-items: flex-end;
   background:
-    radial-gradient(circle at 82% 38%, #f7f1df 0 18px, rgba(247, 241, 223, 0.2) 19px, transparent 34px),
-    linear-gradient(180deg, rgba(18, 42, 82, 0.2), rgba(7, 16, 32, 0.15)),
-    linear-gradient(180deg, #1a3d73 0%, #12305c 46%, #0c2344 47%, #0a1c38 100%);
+    linear-gradient(90deg, rgba(6, 16, 36, 0.78) 0%, rgba(6, 16, 36, 0.38) 52%, rgba(6, 16, 36, 0.12) 100%),
+    url("img/night-sea-banner.jpg") 78% 18% / cover no-repeat;
   border: 1px solid rgba(170, 200, 255, 0.16);
-  box-shadow: inset 0 -40px 50px rgba(90, 150, 230, 0.16);
+  box-shadow: inset 0 -40px 50px rgba(8, 18, 40, 0.28);
 }
 .hero h2 {
   margin: 0;
@@ -349,9 +350,16 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
 }
 .tab.active { background: var(--blue); color: #fff; }
 
-.prompt-banner { margin-bottom: 12px; min-height: 188px; }
-.prompt-kicker { color: var(--muted); font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 800; }
-.prompt-main { font-size: 1.3rem; font-weight: 800; color: #fff; margin: 6px 0 10px; min-height: 1.6em; }
+.prompt-banner {
+  margin-bottom: 12px;
+  min-height: 204px;
+  background:
+    linear-gradient(90deg, rgba(6, 16, 36, 0.88) 0%, rgba(6, 16, 36, 0.58) 46%, rgba(6, 16, 36, 0.22) 78%, rgba(6, 16, 36, 0.16) 100%),
+    url("img/night-sea-banner.jpg") 82% 16% / cover no-repeat;
+  border: 1px solid rgba(170, 200, 255, 0.18);
+}
+.prompt-kicker { color: #d5e2f8; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 800; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55); }
+.prompt-main { font-size: 1.3rem; font-weight: 800; color: #fff; margin: 6px 0 10px; min-height: 1.6em; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55); }
 .prompt-bits { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; min-height: 38px; }
 .chip {
   background: rgba(255,255,255,0.06);
@@ -361,7 +369,7 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
   font-weight: 800;
 }
 .chip.form { background: var(--blue); color: #fff; min-width: 36px; text-align: center; border-color: var(--blue); }
-.toggle { display: flex; gap: 6px; align-items: center; color: var(--muted); font-weight: 800; }
+.toggle { display: flex; gap: 6px; align-items: center; color: #d7e6ff; font-weight: 800; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65); }
 
 .battle-meta {
   display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
@@ -550,6 +558,7 @@ kbd {
   .gboard .colh { height: 158px; padding-top: 8px; }
   .gboard .colh span { font-size: 12px; max-height: 140px; }
   .hero h2 { font-size: 1.8rem; }
+  .hero, .prompt-banner { min-height: 168px; }
 }
 
 @media (max-width: 560px) {
@@ -562,4 +571,7 @@ kbd {
   .gboard .colh span { font-size: 11px; max-height: 132px; }
   .prompt-main { font-size: 1.05rem; }
   .fleet-item { min-width: 140px; }
+  .hero, .prompt-banner {
+    background-position: 70% 18%;
+  }
 }
