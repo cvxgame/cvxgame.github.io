@@ -7,15 +7,48 @@
   const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const PEER_PREFIX = "gbs1-";
   const FLEET_SPEC = [
-    { id: "s3", size: 3, name: "Крейсер (3)" },
-    { id: "s2a", size: 2, name: "Эсминец (2)" },
-    { id: "s2b", size: 2, name: "Эсминец (2)" },
-    { id: "s2c", size: 2, name: "Эсминец (2)" },
-    { id: "s1a", size: 1, name: "Катер (1)" },
-    { id: "s1b", size: 1, name: "Катер (1)" },
-    { id: "s1c", size: 1, name: "Катер (1)" },
-    { id: "s1d", size: 1, name: "Катер (1)" }
+    { id: "s3", size: 3, name: "Крейсер" },
+    { id: "s2a", size: 2, name: "Эсминец" },
+    { id: "s2b", size: 2, name: "Эсминец" },
+    { id: "s2c", size: 2, name: "Эсминец" },
+    { id: "s1a", size: 1, name: "Катер" },
+    { id: "s1b", size: 1, name: "Катер" },
+    { id: "s1c", size: 1, name: "Катер" },
+    { id: "s1d", size: 1, name: "Катер" }
   ];
+  const FLEET_TYPES = [
+    { size: 3, name: "Крейсер", limit: 1 },
+    { size: 2, name: "Эсминец", limit: 3 },
+    { size: 1, name: "Катер", limit: 4 }
+  ];
+  const PEER_OPTS = {
+    debug: 0,
+    host: "0.peerjs.com",
+    port: 443,
+    secure: true,
+    config: {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:openrelay.metered.ca:80" },
+        {
+          urls: "turn:openrelay.metered.ca:80",
+          username: "openrelayproject",
+          credential: "openrelayproject"
+        },
+        {
+          urls: "turn:openrelay.metered.ca:443",
+          username: "openrelayproject",
+          credential: "openrelayproject"
+        },
+        {
+          urls: "turn:openrelay.metered.ca:443?transport=tcp",
+          username: "openrelayproject",
+          credential: "openrelayproject"
+        }
+      ]
+    }
+  };
 
   const $ = (id) => document.getElementById(id);
 
@@ -84,6 +117,7 @@
     enemyShots: emptyGrid(), // shots I fired: '', 'miss', 'hit', 'sunk'
     incoming: emptyGrid(), // shots opponent fired at me
     selectedShipId: FLEET_SPEC[0].id,
+    selectedSize: 3,
     horizontal: true,
     previewCells: [],
     previewOk: false,
@@ -178,6 +212,20 @@
       .replace(/[^A-Z0-9]/g, "")
       .replace(/[01OI]/g, "")
       .slice(0, 5);
+  }
+
+  function extractCode(raw) {
+    let text = String(raw || "").trim();
+    if (!text) return "";
+    try {
+      if (/^https?:\/\//i.test(text) || text.indexOf("room=") !== -1) {
+        const url = new URL(text, window.location.origin);
+        const fromQuery = url.searchParams.get("room");
+        if (fromQuery) text = fromQuery;
+      }
+    } catch (e) {}
+    const match = text.toUpperCase().match(/[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}/);
+    return match ? match[0] : normalizeCode(text);
   }
 
   function inviteUrl(code) {
@@ -349,6 +397,21 @@
     return FLEET_SPEC.filter((s) => !placed.has(s.id));
   }
 
+  function remainingOfSize(size) {
+    return remainingFleet().filter((s) => s.size === size);
+  }
+
+  function nextFreeShip(size) {
+    const pool = size ? remainingOfSize(size) : remainingFleet();
+    return pool[0] || null;
+  }
+
+  function selectSize(size) {
+    state.selectedSize = size;
+    const free = nextFreeShip(size);
+    if (free) state.selectedShipId = free.id;
+  }
+
   function allShipsPlaced() {
     return state.myShips.length === FLEET_SPEC.length;
   }
@@ -484,7 +547,21 @@
         cell.setAttribute("data-testid", (opts.kind || "cell") + "-" + r + "-" + c);
 
         const mark = opts.marks ? opts.marks[r][c] : "";
-        if (opts.showShips && state.myGrid[r][c]) cell.classList.add("ship");
+        if (opts.showShips && state.myGrid[r][c]) {
+          cell.classList.add("ship");
+          const id = state.myGrid[r][c];
+          const left = c > 0 && state.myGrid[r][c - 1] === id;
+          const right = c < COLS - 1 && state.myGrid[r][c + 1] === id;
+          const up = r > 0 && state.myGrid[r - 1][c] === id;
+          const down = r < ROWS - 1 && state.myGrid[r + 1][c] === id;
+          if (left || right) cell.classList.add("ship-h");
+          if (up || down) cell.classList.add("ship-v");
+          if (!left && !right && !up && !down) cell.classList.add("ship-solo");
+          if ((left || right) && !left) cell.classList.add("ship-start-h");
+          if ((left || right) && !right) cell.classList.add("ship-end-h");
+          if ((up || down) && !up) cell.classList.add("ship-start-v");
+          if ((up || down) && !down) cell.classList.add("ship-end-v");
+        }
         if (mark === "miss") cell.classList.add("miss");
         if (mark === "hit") cell.classList.add("hit");
         if (mark === "sunk") cell.classList.add("sunk");
@@ -511,15 +588,17 @@
 
   function renderFleetList() {
     ui.fleetList.innerHTML = "";
-    FLEET_SPEC.forEach((spec) => {
-      const placed = state.myShips.some((s) => s.id === spec.id);
+    FLEET_TYPES.forEach((type) => {
+      const left = remainingOfSize(type.size).length;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "fleet-item" + (state.selectedShipId === spec.id ? " selected" : "") + (placed ? " placed" : "");
-      btn.textContent = spec.name;
-      btn.dataset.shipId = spec.id;
+      btn.className = "fleet-item" + (state.selectedSize === type.size ? " selected" : "") + (left === 0 ? " placed" : "");
+      btn.disabled = left === 0 || state.iAmReady;
+      btn.dataset.size = String(type.size);
+      btn.innerHTML = "<span class=\"fleet-name\">" + type.name + "</span><span class=\"fleet-count\">× " + left + "</span><span class=\"fleet-pips\">" + "■".repeat(type.size) + "</span>";
       btn.addEventListener("click", () => {
-        state.selectedShipId = spec.id;
+        if (left === 0) return;
+        selectSize(type.size);
         renderFleetList();
       });
       ui.fleetList.appendChild(btn);
@@ -616,6 +695,7 @@
     state.enemyShots = emptyGrid();
     state.incoming = emptyGrid();
     state.selectedShipId = FLEET_SPEC[0].id;
+    state.selectedSize = 3;
     state.horizontal = true;
     state.previewCells = [];
     state.iAmReady = false;
@@ -946,7 +1026,7 @@
     state.role = "host";
     state.roomCode = code;
     setStatus("", "Создаём комнату…");
-    const peer = new Peer(PEER_PREFIX + code, { debug: 0 });
+    const peer = new Peer(PEER_PREFIX + code, PEER_OPTS);
     state.peer = peer;
     peer.on("open", () => {
       state.peerReady = true;
@@ -1012,9 +1092,9 @@
   }
 
   function joinRoom(code, isRetry) {
-    const clean = normalizeCode(code);
+    const clean = extractCode(code);
     if (clean.length !== 5) {
-      showError("Введите 5-значный код комнаты, например A7K3P.");
+      showError("Введите 5-значный код комнаты или вставьте ссылку учителя.");
       return;
     }
     if (!peerAvailable()) {
@@ -1022,23 +1102,34 @@
       return;
     }
     showError("");
-    if (!isRetry) destroyPeer();
+    destroyPeer();
     state.role = "guest";
     state.roomCode = clean;
     setStatus("", "Подключаемся к комнате " + clean + "…");
-    const peer = new Peer({ debug: 0 });
+    const peer = new Peer(PEER_OPTS);
     state.peer = peer;
     peer.on("open", () => {
       state.peerReady = true;
+      setStatus("", "Ищем комнату " + clean + "…");
       const conn = peer.connect(PEER_PREFIX + clean, { reliable: true });
       bindConn(conn);
       setTimeout(() => {
         if (!state.connected) {
           setStatus("bad", "Комната не отвечает");
-          showError("Комната не найдена или учитель ещё не создал её. Проверьте код.");
+          showError("Не удалось войти в комнату. Проверьте код и попросите учителя не закрывать свою страницу.");
+          if (state.retryCount < 3) {
+            state.retryCount += 1;
+            setTimeout(() => joinRoom(clean, true), 1200);
+          }
         }
-      }, 8000);
+      }, 7000);
     });
+    setTimeout(() => {
+      if (!state.peerReady && state.role === "guest") {
+        setStatus("bad", "Сервер связи не отвечает");
+        showError("Не получилось связаться с сервером игры. Обновите страницу и попробуйте ещё раз.");
+      }
+    }, 8000);
     peer.on("error", (err) => {
       setStatus("bad", "Ошибка подключения");
       showError(friendlyPeerError(err));
@@ -1125,15 +1216,26 @@
     const r = Number(cell.dataset.r);
     const c = Number(cell.dataset.c);
     if (state.myGrid[r][c]) {
+      const removed = state.myShips.find((s) => s.id === state.myGrid[r][c]);
       removeShipAt(r, c);
+      if (removed) selectSize(removed.size);
       renderPlace();
       return;
     }
-    const spec = FLEET_SPEC.find((s) => s.id === state.selectedShipId) || remainingFleet()[0];
-    if (!spec) return;
+    const spec = nextFreeShip(state.selectedSize);
+    if (!spec) {
+      toast("Все корабли этого типа уже стоят");
+      return;
+    }
     if (placeShip(spec.id, r, c, state.horizontal)) {
-      const next = remainingFleet()[0];
-      if (next) state.selectedShipId = next.id;
+      const same = nextFreeShip(spec.size);
+      if (same) {
+        state.selectedShipId = same.id;
+        state.selectedSize = spec.size;
+      } else {
+        const next = remainingFleet()[0];
+        if (next) selectSize(next.size);
+      }
       renderPlace();
     } else {
       toast("Сюда нельзя: корабли не должны касаться даже углами");
@@ -1165,8 +1267,8 @@
     }
     const r = Number(cell.dataset.r);
     const c = Number(cell.dataset.c);
-    const spec = FLEET_SPEC.find((s) => s.id === state.selectedShipId);
-    if (!spec || state.myShips.some((s) => s.id === spec.id)) {
+    const spec = nextFreeShip(state.selectedSize);
+    if (!spec) {
       state.previewCells = [];
       paintPlacePreview();
       return;
@@ -1214,7 +1316,15 @@
       joinRoom(ui.roomInput.value);
     });
     ui.roomInput.addEventListener("input", () => {
-      ui.roomInput.value = normalizeCode(ui.roomInput.value);
+      const raw = ui.roomInput.value;
+      if (raw.indexOf("http") !== -1 || raw.indexOf("room=") !== -1 || raw.length > 5) return;
+      ui.roomInput.value = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
+    });
+    ui.roomInput.addEventListener("paste", () => {
+      setTimeout(() => {
+        const code = extractCode(ui.roomInput.value);
+        if (code.length === 5) ui.roomInput.value = code;
+      }, 0);
     });
 
     $("btnCopyCode").addEventListener("click", () => copyText(state.roomCode, "Код скопирован"));
@@ -1259,6 +1369,7 @@
       state.myShips = [];
       state.myGrid = emptyGrid();
       state.selectedShipId = FLEET_SPEC[0].id;
+      state.selectedSize = 3;
       renderPlace();
     });
     $("btnReady").addEventListener("click", () => {
@@ -1317,7 +1428,7 @@
 
   function bootFromUrl() {
     const params = new URLSearchParams(window.location.search);
-    const room = normalizeCode(params.get("room") || "");
+    const room = extractCode(params.get("room") || "");
     if (room.length === 5) {
       ui.joinForm.hidden = false;
       ui.roomInput.value = room;

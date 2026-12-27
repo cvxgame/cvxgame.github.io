@@ -48,20 +48,20 @@
         </label>
       </div>
 
+      <form id="joinForm" class="join-box" data-testid="join-form">
+        <label for="roomInput">Есть код или ссылка от учителя?</label>
+        <div class="join-row">
+          <input id="roomInput" data-testid="room-input" maxlength="80" autocomplete="off" spellcheck="false" placeholder="A7K3P или ссылка" />
+          <button type="submit" class="btn btn-secondary" data-testid="join-room">Подключиться</button>
+        </div>
+        <p class="hint">Можно вставить целиком ссылку вида ?room=A7K3P — код найдётся сам.</p>
+      </form>
+
       <div class="lobby-actions">
         <button type="button" class="btn btn-primary" id="btnCreate" data-testid="create-room">Создать онлайн-комнату</button>
-        <button type="button" class="btn btn-secondary" id="btnShowJoin" data-testid="show-join">Подключиться</button>
         <button type="button" class="btn btn-bot" id="btnBot" data-testid="bot-mode">Тренировка с ботом</button>
       </div>
-
-      <form id="joinForm" class="join-box" hidden data-testid="join-form">
-        <label for="roomInput">Код комнаты</label>
-        <div class="join-row">
-          <input id="roomInput" data-testid="room-input" maxlength="5" autocomplete="off" spellcheck="false" placeholder="A7K3P" />
-          <button type="submit" class="btn btn-primary" data-testid="join-room">Подключиться</button>
-        </div>
-        <p class="hint">Можно просто открыть ссылку от учителя — код подставится сам.</p>
-      </form>
+      <button type="button" id="btnShowJoin" data-testid="show-join" hidden>Подключиться</button>
 
       <p class="error-banner" id="lobbyError" data-testid="lobby-error" hidden></p>
 
