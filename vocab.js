@@ -46,14 +46,14 @@ window.VOCAB = {
     {
       id: "past-simple",
       title: "Past Simple: was, were, did",
-      lead: "their parents, Mike, Kate · == at school, == at the cinema",
+      lead: "their parents, Mike, Kate · == at home, wash dishes",
       layout: "row-subject",
       split: false,
       leftLabel: "was, were, did",
       rightLabel: "",
-      columns: ["break the table", "buy the car", "== at school", "build the house", "== at the cinema", "bring the cake", "== in the museum", "draw the picture"],
+      columns: ["== at home", "wash dishes", "== at school", "watch TV", "== at the cinema", "work in the office", "== in the museum", "play basketball"],
       rows: ["their parents", "Mike", "her friend", "Mike and Kate", "our grandparents", "Kate", "your mother", "his brothers", "our sister"],
-      shuffleColumns: ["== at home", "wash dishes", "== at school", "watch TV", "== at the cinema", "work in the office", "== in the museum", "play basketball"],
+      shuffleColumns: ["break the table", "buy the car", "== at school", "build the house", "== at the cinema", "bring the cake", "== in the museum", "draw the picture"],
       altColumns: ["break the table", "buy the car", "== at school", "build the house", "== at the cinema", "bring the cake", "== in the museum", "draw the picture", "== at home", "wash dishes", "watch TV", "work in the office", "play basketball", "cook dinner", "open the window"],
       altRows: ["their parents", "Mike", "her friend", "Mike and Kate", "our grandparents", "Kate", "your mother", "his brothers", "our sister"]
     },
