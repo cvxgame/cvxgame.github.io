@@ -6,19 +6,23 @@
   const FORMS = ["+", "+", "+", "−", "−", "−", "?", "?", "?"];
   const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const FLEET_SPEC = [
-    { id: "s3", size: 3, name: "Крейсер" },
+    { id: "s3a", size: 3, name: "Крейсер" },
+    { id: "s3b", size: 3, name: "Крейсер" },
+    { id: "s3c", size: 3, name: "Крейсер" },
     { id: "s2a", size: 2, name: "Эсминец" },
     { id: "s2b", size: 2, name: "Эсминец" },
     { id: "s2c", size: 2, name: "Эсминец" },
+    { id: "s2d", size: 2, name: "Эсминец" },
     { id: "s1a", size: 1, name: "Катер" },
     { id: "s1b", size: 1, name: "Катер" },
     { id: "s1c", size: 1, name: "Катер" },
-    { id: "s1d", size: 1, name: "Катер" }
+    { id: "s1d", size: 1, name: "Катер" },
+    { id: "s1e", size: 1, name: "Катер" }
   ];
   const FLEET_TYPES = [
-    { size: 3, name: "Крейсер", limit: 1 },
-    { size: 2, name: "Эсминец", limit: 3 },
-    { size: 1, name: "Катер", limit: 4 }
+    { size: 3, name: "Крейсер", limit: 3 },
+    { size: 2, name: "Эсминец", limit: 4 },
+    { size: 1, name: "Катер", limit: 5 }
   ];
   const MQTT_BROKERS = [
     "wss://broker.emqx.io:8084/mqtt",
@@ -51,6 +55,13 @@
     customLeft: $("customLeft"),
     customRight: $("customRight"),
     previewBoard: $("previewBoard"),
+    setupTabs: $("setupTabs"),
+    customEditor: $("customEditor"),
+    customLeftLabel: $("customLeftLabel"),
+    customRightLabel: $("customRightLabel"),
+    customCols: $("customCols"),
+    customRows: $("customRows"),
+    customWordsHint: $("customWordsHint"),
     fleetList: $("fleetList"),
     orientLabel: $("orientLabel"),
     placeBoard: $("placeBoard"),
@@ -112,7 +123,9 @@
     botTimer: null,
     retryCount: 0,
     intentionalClose: false,
-    pendingJoin: ""
+    pendingJoin: "",
+    wordsMode: "random",
+    configSyncTimer: null
   };
 
   function emptyGrid() {
@@ -265,6 +278,7 @@
       const nouns = pick(VOCAB.nouns, 9);
       return {
         mode: "quantifiers",
+        custom: false,
         title: "(a) little, (a) few, some, many, much",
         leftLabel: "there is / there are",
         rightLabel: "he has got",
@@ -277,6 +291,7 @@
     const verbs = pick(VOCAB.verbs, 8);
     return {
       mode: "tenses",
+      custom: false,
       title: "Pr. S, Pr. Cont.",
       leftLabel: subjects.left,
       rightLabel: subjects.right,
@@ -284,6 +299,128 @@
       rows: pickSectorMarkers(),
       subjects
     };
+  }
+
+  function cleanWord(value) {
+    return String(value || "").replace(/\s+/g, " ").trim();
+  }
+
+  function customConfigFromEditor() {
+    const base = state.config || generateConfig(state.mode || selectedMode());
+    const left = cleanWord(ui.customLeftLabel.value);
+    const right = cleanWord(ui.customRightLabel.value);
+    const columns = [];
+    const rows = [];
+    ui.customCols.querySelectorAll("input").forEach((input) => {
+      columns.push({ text: cleanWord(input.value) });
+    });
+    ui.customRows.querySelectorAll("input").forEach((input, r) => {
+      const prev = (base.rows && base.rows[r]) || {};
+      rows.push(Object.assign({}, prev, { text: cleanWord(input.value) }));
+    });
+    return {
+      mode: base.mode,
+      custom: true,
+      title: base.title,
+      leftLabel: left,
+      rightLabel: right,
+      columns,
+      rows,
+      subjects: {
+        left,
+        right,
+        leftNumber: base.mode === "quantifiers" ? "na" : "sg",
+        rightNumber: base.mode === "quantifiers" ? "na" : "pl"
+      }
+    };
+  }
+
+  function customConfigError(config) {
+    if (!config) return "Сначала впишите слова.";
+    if (!config.leftLabel || !config.rightLabel) return "Впишите подписи слева и справа.";
+    if (!config.columns || config.columns.length !== COLS || config.columns.some((c) => !c.text)) {
+      return "Впишите слово в каждый из 8 столбцов.";
+    }
+    if (!config.rows || config.rows.length !== ROWS || config.rows.some((r) => !r.text)) {
+      return "Впишите слово в каждую из 9 строк.";
+    }
+    return "";
+  }
+
+  function fillCustomEditor(config) {
+    if (!config) return;
+    ui.customLeftLabel.value = config.leftLabel || "";
+    ui.customRightLabel.value = config.rightLabel || "";
+    ui.customCols.innerHTML = "";
+    ui.customRows.innerHTML = "";
+    (config.columns || []).forEach((col, c) => {
+      const label = document.createElement("label");
+      label.className = "custom-slot";
+      label.innerHTML = "<span>Столбец " + (c + 1) + "</span>";
+      const input = document.createElement("input");
+      input.maxLength = 32;
+      input.value = col.text || "";
+      input.dataset.testid = "custom-col-" + c;
+      input.setAttribute("aria-label", "Столбец " + (c + 1));
+      label.appendChild(input);
+      ui.customCols.appendChild(label);
+    });
+    (config.rows || []).forEach((row, r) => {
+      const label = document.createElement("label");
+      label.className = "custom-slot";
+      label.innerHTML = "<span>" + formSymbol(r) + " · строка " + (r + 1) + "</span>";
+      const input = document.createElement("input");
+      input.maxLength = 32;
+      input.value = row.text || "";
+      input.dataset.testid = "custom-row-" + r;
+      input.setAttribute("aria-label", "Строка " + (r + 1));
+      label.appendChild(input);
+      ui.customRows.appendChild(label);
+    });
+  }
+
+  function applyCustomEditor() {
+    state.config = customConfigFromEditor();
+    state.mode = state.config.mode;
+    renderPreview();
+    scheduleConfigSync();
+  }
+
+  function scheduleConfigSync() {
+    if (state.role !== "host" || !state.connected) return;
+    clearTimeout(state.configSyncTimer);
+    state.configSyncTimer = setTimeout(() => {
+      if (state.role === "host" && state.connected && state.config) {
+        send({ type: "config", config: state.config });
+      }
+    }, 280);
+  }
+
+  function setWordsMode(mode) {
+    state.wordsMode = mode === "custom" ? "custom" : "random";
+    const custom = state.wordsMode === "custom";
+    if (ui.setupTabs) {
+      ui.setupTabs.querySelectorAll("[data-words]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.words === state.wordsMode);
+      });
+    }
+    if (ui.customEditor) ui.customEditor.hidden = !custom;
+    if (ui.customWordsHint) ui.customWordsHint.hidden = !custom;
+    if (ui.subjectField) ui.subjectField.hidden = custom || state.mode !== "tenses";
+    const shuffle = $("btnShuffle");
+    if (shuffle) shuffle.hidden = custom;
+    if (custom) {
+      if (!state.config) state.config = generateConfig(state.mode || selectedMode());
+      fillCustomEditor(state.config);
+      state.config = customConfigFromEditor();
+      renderPreview();
+    } else if (state.config && state.config.custom) {
+      state.config = generateConfig(state.mode || selectedMode());
+      renderPreview();
+      scheduleConfigSync();
+    } else {
+      renderPreview();
+    }
   }
 
   function cellPrompt(config, r, c) {
@@ -713,8 +850,20 @@
   }
 
   function markSunk(grid, cells) {
+    const ship = {};
     cells.forEach((cell) => {
       grid[cell.r][cell.c] = "sunk";
+      ship[cell.r + "," + cell.c] = true;
+    });
+    cells.forEach((cell) => {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const r = cell.r + dr;
+          const c = cell.c + dc;
+          if (!inBounds(r, c) || ship[r + "," + c]) continue;
+          if (!grid[r][c]) grid[r][c] = "miss";
+        }
+      }
     });
   }
 
@@ -1125,6 +1274,7 @@
       case "config":
         state.config = msg.config;
         state.mode = msg.config.mode;
+        state.wordsMode = msg.config.custom ? "custom" : "random";
         if (state.role === "guest") {
           ui.setupTitle.textContent = "Вы в комнате учителя";
           ui.setupLead.textContent = "Поле уже собрано. Дождитесь начала или переходите к расстановке, когда учитель откроет её.";
@@ -1137,6 +1287,7 @@
         break;
       case "startPlace":
         state.config = msg.config || state.config;
+        if (state.config) state.wordsMode = state.config.custom ? "custom" : "random";
         startPlacement();
         break;
       case "ready":
@@ -1167,9 +1318,10 @@
       case "newGame":
         state.config = msg.config;
         state.mode = msg.config.mode;
+        state.wordsMode = msg.config.custom ? "custom" : "random";
         if (state.role === "guest") {
           startPlacement();
-          toast("Новая игра: новые слова");
+          toast(state.config && state.config.custom ? "Новая игра: те же свои слова" : "Новая игра: новые слова");
         }
         break;
       case "phase":
@@ -1191,6 +1343,7 @@
     ui.setupTitle.textContent = "Комната создана";
     ui.setupLead.textContent = "Отправьте ученику код или ссылку.";
     showScreen("setup");
+    setWordsMode("random");
     renderPreview();
     state.sessionId = makeSessionId();
     state.seenMids = {};
@@ -1244,13 +1397,22 @@
     ui.setupControls.hidden = false;
     ui.subjectField.hidden = state.mode !== "tenses";
     ui.setupTitle.textContent = "Тренировка с ботом";
-    ui.setupLead.textContent = "Можно перемешать слова и начать расстановку.";
+    ui.setupLead.textContent = "Можно перемешать слова или вписать свои, затем начать расстановку.";
     ui.waitLine.textContent = "Бот готов. Нажмите «К расстановке кораблей».";
     showScreen("setup");
+    setWordsMode("random");
     renderPreview();
   }
 
   function goPlaceFromSetup() {
+    if (state.wordsMode === "custom") {
+      applyCustomEditor();
+      const problem = customConfigError(state.config);
+      if (problem) {
+        toast(problem);
+        return;
+      }
+    }
     if (state.role === "host") {
       if (!state.connected) {
         toast("Сначала дождитесь ученика");
@@ -1265,7 +1427,9 @@
   function newGame() {
     if (state.role === "guest") return;
     state.mode = state.config ? state.config.mode : selectedMode();
-    state.config = generateConfig(state.mode);
+    if (!(state.config && state.config.custom)) {
+      state.config = generateConfig(state.mode);
+    }
     if (state.role === "bot") setupBotFleet();
     if (state.role === "host") send({ type: "newGame", config: state.config });
     startPlacement();
@@ -1277,6 +1441,8 @@
     destroyPeer();
     state.role = null;
     state.config = null;
+    state.wordsMode = "random";
+    clearTimeout(state.configSyncTimer);
     ui.connStatus.hidden = true;
     ui.winOverlay.hidden = true;
     ui.netOverlay.hidden = true;
@@ -1427,10 +1593,20 @@
     $("btnLeaveSetup").addEventListener("click", backToMenu);
     $("btnShuffle").addEventListener("click", () => {
       state.mode = state.config ? state.config.mode : selectedMode();
+      state.wordsMode = "random";
       state.config = generateConfig(state.mode);
       renderPreview();
       if (state.role === "host" && state.connected) send({ type: "config", config: state.config });
       toast("Новые слова на поле");
+    });
+    ui.setupTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-words]");
+      if (!btn) return;
+      setWordsMode(btn.dataset.words);
+    });
+    ui.customEditor.addEventListener("input", () => {
+      if (state.wordsMode !== "custom") return;
+      applyCustomEditor();
     });
     $("btnShuffleSubjects").addEventListener("click", () => {
       const n = VOCAB.subjectPairs.length;
@@ -1440,6 +1616,7 @@
     });
     ui.subjectPair.addEventListener("change", () => {
       ui.customSubjects.hidden = ui.subjectPair.value !== "custom";
+      if (state.wordsMode === "custom") return;
       if (state.config && state.config.mode === "tenses") {
         state.config = generateConfig("tenses");
         renderPreview();

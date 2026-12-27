@@ -281,6 +281,45 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
 .wait-line { font-weight: 800; color: var(--blue-2); }
 
 .setup-controls { margin: 12px 0 18px; }
+.setup-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.custom-editor { margin: 0 0 14px; }
+.custom-heads {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.custom-heads label,
+.custom-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 800;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.custom-heads input,
+.custom-slot input {
+  width: 100%;
+  border: 1px solid rgba(150, 184, 240, 0.22);
+  border-radius: 12px;
+  background: rgba(8, 18, 38, 0.9);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  padding: 8px 10px;
+}
+.custom-caption {
+  margin: 8px 0 6px;
+  font-weight: 800;
+  color: var(--blue-2);
+}
+.custom-grid {
+  display: grid;
+  gap: 8px;
+}
+.custom-grid.cols { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.custom-grid.rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .field { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .field label { font-weight: 800; }
 .custom-subjects { display: flex; gap: 8px; }
@@ -561,6 +600,9 @@ kbd {
   .gboard .colh span { font-size: 11px; max-height: 132px; }
   .prompt-main { font-size: 1.05rem; }
   .fleet-item { min-width: 140px; }
+  .custom-heads,
+  .custom-grid.cols,
+  .custom-grid.rows { grid-template-columns: 1fr 1fr; }
   .hero, .prompt-banner {
     background-position: 70% 18%;
   }
