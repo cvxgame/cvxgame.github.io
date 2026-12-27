@@ -527,6 +527,8 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
   display: grid; place-items: center;
   font-weight: 900;
   font-size: 1.2rem;
+  line-height: 1;
+  min-height: 0;
   background: #0e2140;
 }
 .gboard .form.plus { color: #6ee7b7; }
@@ -538,6 +540,7 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
   font-size: 13px;
   font-weight: 800;
   line-height: 1.15;
+  min-height: var(--cell);
   background: #0d1c36;
   color: #d5e2f8;
   white-space: normal;
@@ -545,7 +548,9 @@ h3 { margin: 0 0 10px; color: var(--ink); font-weight: 800; }
 }
 .gboard .cell {
   width: var(--cell);
-  height: var(--cell);
+  min-height: var(--cell);
+  height: auto;
+  align-self: stretch;
   background: #102444;
   position: relative;
   cursor: default;
@@ -642,6 +647,7 @@ kbd {
   .board-scroll { justify-content: flex-start; }
   .gboard { grid-template-columns: 22px var(--label) repeat(8, var(--cell)); }
   .gboard .rowh { font-size: 10px; padding: 0 4px; }
+  .gboard .form { font-size: 14px; }
   .gboard .colh { height: 148px; }
   .gboard .colh span,
   .gboard .colh .board-edit.vertical { font-size: 11px; max-height: 132px; height: 132px; }
